@@ -5,8 +5,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-env:
-  GODOT: 4.3
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,36 +14,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Install Godot
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Bundle three.js so the game works offline
+        run: curl -sSfL -o app/src/main/assets/three.min.js https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js
+      - name: Build APK
         run: |
-          BASE=https://github.com/godotengine/godot/releases/download/$GODOT-stable
-          curl -sSfLO $BASE/Godot_v$GODOT-stable_linux.x86_64.zip
-          curl -sSfLO $BASE/Godot_v$GODOT-stable_export_templates.tpz
-          unzip -q Godot_v$GODOT-stable_linux.x86_64.zip -d $RUNNER_TEMP
-          mkdir -p ~/.local/share/godot/export_templates/$GODOT.stable
-          unzip -q -j Godot_v$GODOT-stable_export_templates.tpz -d ~/.local/share/godot/export_templates/$GODOT.stable
-          rm Godot_v$GODOT-stable*
-      - name: Configure Android export
-        run: |
-          keytool -genkeypair -keystore $RUNNER_TEMP/debug.keystore -storepass android -keypass android \
-            -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Android Debug"
-          mkdir -p ~/.config/godot
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' \
-            "$JAVA_HOME" "$ANDROID_HOME" > ~/.config/godot/editor_settings-4.3.tres
-      - name: Export APK
-        env:
-          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
-          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
-          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
-        run: |
-          G=$RUNNER_TEMP/Godot_v$GODOT-stable_linux.x86_64
-          $G --headless --import || true
-          $G --headless --quit-after 900 2>&1 | tee run.log
-          if grep -E "SCRIPT ERROR|Parse Error" run.log; then exit 1; fi
-          $G --headless --export-debug Android BattleZone.apk
-          test -s BattleZone.apk
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk WarehouseTDM.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create build-${{ github.run_number }} BattleZone.apk --title "BattleZone ${{ github.run_number }}" --latest
+        run: gh release create build-${{ github.run_number }} WarehouseTDM.apk --title "Warehouse TDM ${{ github.run_number }}" --latest
