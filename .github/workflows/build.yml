@@ -1,0 +1,49 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GODOT: 4.3
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Godot
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          curl -sSfLO $BASE/Godot_v$GODOT-stable_linux.x86_64.zip
+          curl -sSfLO $BASE/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q Godot_v$GODOT-stable_linux.x86_64.zip -d $RUNNER_TEMP
+          mkdir -p ~/.local/share/godot/export_templates/$GODOT.stable
+          unzip -q -j Godot_v$GODOT-stable_export_templates.tpz -d ~/.local/share/godot/export_templates/$GODOT.stable
+          rm Godot_v$GODOT-stable*
+      - name: Configure Android export
+        run: |
+          keytool -genkeypair -keystore $RUNNER_TEMP/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/java_sdk_path = "%s"\nexport/android/android_sdk_path = "%s"\n' \
+            "$JAVA_HOME" "$ANDROID_HOME" > ~/.config/godot/editor_settings-4.3.tres
+      - name: Export APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          G=$RUNNER_TEMP/Godot_v$GODOT-stable_linux.x86_64
+          $G --headless --import || true
+          $G --headless --export-debug Android BattleZone.apk
+          test -s BattleZone.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create build-${{ github.run_number }} BattleZone.apk --title "BattleZone ${{ github.run_number }}" --latest
