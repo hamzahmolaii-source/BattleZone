@@ -40,6 +40,8 @@ jobs:
         run: |
           G=$RUNNER_TEMP/Godot_v$GODOT-stable_linux.x86_64
           $G --headless --import || true
+          $G --headless --quit-after 900 2>&1 | tee run.log
+          if grep -E "SCRIPT ERROR|Parse Error" run.log; then exit 1; fi
           $G --headless --export-debug Android BattleZone.apk
           test -s BattleZone.apk
       - name: Publish release
