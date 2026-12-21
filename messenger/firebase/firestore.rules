@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function emailFor(u) { return u + '@securechat.app'; }
+    function isMember(cid) {
+      return signedIn() &&
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(cid)).data.members;
+    }
+
+    // Profiles: readable one by one (no listing/scraping); only the owner writes.
+    match /users/{uid} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username', 'name', 'pub', 'created'])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[a-z0-9_]{4,24}$')
+        && request.auth.token.email == emailFor(request.resource.data.username)
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.pub is string && request.resource.data.pub.size() < 300;
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'pub'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.pub is string && request.resource.data.pub.size() < 300;
+      allow delete: if false;
+    }
+
+    match /usernames/{u} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && u.matches('^[a-z0-9_]{4,24}$')
+        && request.auth.token.email == emailFor(u)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /chats/{cid} {
+      allow get: if signedIn() && (resource == null || request.auth.uid in resource.data.members);
+      allow list: if signedIn() && request.auth.uid in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['type', 'members', 'admin', 'keys', 't', 'ts', 'lp', 'ls'])
+        && request.auth.uid in request.resource.data.members
+        && request.resource.data.members.size() >= 2 && request.resource.data.members.size() <= 50
+        && (
+          (request.resource.data.type == 'dm'
+            && request.resource.data.members.size() == 2
+            && request.resource.data.members[0] < request.resource.data.members[1]
+            && cid == request.resource.data.members[0] + '_' + request.resource.data.members[1])
+          ||
+          (request.resource.data.type == 'group'
+            && request.resource.data.admin == request.auth.uid
+            && request.resource.data['keys'].keys().hasAll(request.resource.data.members))
+        );
+      // Members may only bump activity fields (all contents are encrypted).
+      allow update: if signedIn() && request.auth.uid in resource.data.members
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ts', 'lp', 'ls'])
+        && request.resource.data.ls == request.auth.uid;
+      allow delete: if false;
+
+      match /msgs/{mid} {
+        allow read: if isMember(cid);
+        allow create: if isMember(cid)
+          && request.resource.data.keys().hasOnly(['from', 'ts', 'ct'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.ts == request.time
+          && request.resource.data.ct is string && request.resource.data.ct.size() < 20000;
+        allow update: if false;
+        allow delete: if isMember(cid) && resource.data.from == request.auth.uid;
+      }
+
+      match /blobs/{bid} {
+        allow read: if isMember(cid);
+        allow create: if isMember(cid)
+          && request.resource.data.keys().hasOnly(['bid', 'i', 'd', 'from'])
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.d is string && request.resource.data.d.size() <= 720000;
+        allow update: if false;
+        allow delete: if isMember(cid) && resource.data.from == request.auth.uid;
+      }
+    }
+  }
+}
