@@ -6,8 +6,9 @@ android {
         applicationId "ir.hamzah.postsaver"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
 }
+dependencies { implementation "androidx.core:core:1.12.0" }
 tasks.withType(JavaCompile) { options.encoding = "UTF-8" }

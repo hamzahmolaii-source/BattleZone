@@ -27,6 +27,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.MediaController;
+import android.widget.VideoView;
+import androidx.core.content.FileProvider;
+import java.io.FileInputStream;
 import android.widget.Toast;
 
 import java.io.File;
@@ -45,9 +49,10 @@ public class MainActivity extends Activity {
     private final ExecutorService pool = Executors.newSingleThreadExecutor();
     private EditText input;
     private TextView status, caption;
-    private Button go, copy, share;
-    private ImageView preview;
-    private final ArrayList<Uri> saved = new ArrayList<>();
+    private Button go, copy, share, store;
+    private LinearLayout previews;
+    private final ArrayList<File> files = new ArrayList<>();
+    private final ArrayList<Boolean> isVideo = new ArrayList<>();
     private String lastCaption = "";
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
@@ -85,7 +90,7 @@ public class MainActivity extends Activity {
         root.addView(title);
 
         TextView hint = new TextView(this);
-        hint.setText("لینک رو بچسبون، یا از خود اینستاگرام «Share» رو بزن و این برنامه رو انتخاب کن. فقط پست و ریلز عمومی.");
+        hint.setText("لینک رو بچسبون، یا از اینستاگرام «Share» رو بزن و این برنامه رو انتخاب کن. اول پیش‌نمایش می‌بینی و فقط وقتی «ذخیره در گالری» رو بزنی ذخیره می‌شه.");
         hint.setTextColor(Color.parseColor("#9aa8b6"));
         hint.setTextSize(14);
         hint.setPadding(0, dp(6), 0, dp(14));
@@ -127,11 +132,14 @@ public class MainActivity extends Activity {
         status.setTextIsSelectable(true);
         root.addView(status);
 
-        preview = new ImageView(this);
-        preview.setAdjustViewBounds(true);
-        preview.setMaxHeight(dp(320));
-        preview.setVisibility(View.GONE);
-        root.addView(preview);
+        previews = new LinearLayout(this);
+        previews.setOrientation(LinearLayout.VERTICAL);
+        root.addView(previews);
+
+        store = button("ذخیره در گالری", Color.parseColor("#2f9d5a"));
+        store.setVisibility(View.GONE);
+        store.setOnClickListener(v -> saveToGallery());
+        root.addView(store);
 
         caption = new TextView(this);
         caption.setTextColor(Color.WHITE);
@@ -149,7 +157,7 @@ public class MainActivity extends Activity {
         });
         root.addView(copy);
 
-        share = button("اشتراک‌گذاری فایل‌ها و کپشن", Color.parseColor("#2f9d5a"));
+        share = button("اشتراک‌گذاری فایل‌ها و کپشن", Color.parseColor("#2c3a49"));
         share.setVisibility(View.GONE);
         share.setOnClickListener(v -> shareAll());
         root.addView(share);
@@ -188,38 +196,42 @@ public class MainActivity extends Activity {
     private void start() {
         final String link = link();
         if (link == null) { status.setText("اول لینک رو بچسبون."); return; }
-        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
-            status.setText("اجازه ذخیره‌سازی رو بده و دوباره «دانلود» رو بزن.");
-            return;
-        }
         go.setEnabled(false);
         copy.setVisibility(View.GONE);
         share.setVisibility(View.GONE);
-        preview.setVisibility(View.GONE);
+        store.setVisibility(View.GONE);
+        previews.removeAllViews();
         caption.setText("");
-        saved.clear();
+        files.clear();
+        isVideo.clear();
         say("در حال گرفتن اطلاعات پست...");
         pool.execute(() -> {
             try {
+                File dir = new File(getCacheDir(), "posts");
+                File[] old = dir.listFiles();
+                if (old != null) for (File o : old) o.delete();
+                dir.mkdirs();
                 StringBuilder log = new StringBuilder();
                 Fetcher.Post p = Fetcher.fetch(link, log);
                 int n = 0;
                 for (Fetcher.Item it : p.items) {
                     n++;
                     say("در حال دانلود " + n + " از " + p.items.size() + "...");
-                    String name = "ig_" + p.code + "_" + n + (it.video ? ".mp4" : ".jpg");
-                    saved.add(save(it.url, it.video, name));
+                    File f = new File(dir, "ig_" + p.code + "_" + n + (it.video ? ".mp4" : ".jpg"));
+                    try (OutputStream os = new FileOutputStream(f)) { download(it.url, os); }
+                    files.add(f);
+                    isVideo.add(it.video);
                 }
                 lastCaption = p.caption;
-                final Uri first = saved.get(0);
-                final boolean firstVideo = p.items.get(0).video;
                 runOnUiThread(() -> {
-                    status.setText("ذخیره شد: " + saved.size() + " فایل" + (p.user.isEmpty() ? "" : " از " + p.user) + "\nتوی گالری، پوشه PostSaver.");
+                    status.setText("آماده است: " + files.size() + " فایل" + (p.user.isEmpty() ? "" : " از " + p.user) + "\nهنوز توی گالری ذخیره نشده.");
                     caption.setText(lastCaption.isEmpty() ? "(کپشن پیدا نشد)" : lastCaption);
                     copy.setVisibility(lastCaption.isEmpty() ? View.GONE : View.VISIBLE);
                     share.setVisibility(View.VISIBLE);
-                    if (!firstVideo) showPreview(first);
+                    store.setVisibility(View.VISIBLE);
+                    store.setText("ذخیره در گالری");
+                    store.setEnabled(true);
+                    for (int i = 0; i < files.size(); i++) addPreview(files.get(i), isVideo.get(i));
                     go.setEnabled(true);
                 });
             } catch (Exception e) {
@@ -229,25 +241,61 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void showPreview(Uri uri) {
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
+    private void addPreview(File f, boolean video) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, video ? dp(360) : ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        if (video) {
+            VideoView vv = new VideoView(this);
+            vv.setVideoPath(f.getAbsolutePath());
+            MediaController mc = new MediaController(this);
+            mc.setAnchorView(vv);
+            vv.setMediaController(mc);
+            vv.setOnPreparedListener(m -> vv.seekTo(1));
+            previews.addView(vv, lp);
+        } else {
+            ImageView iv = new ImageView(this);
+            iv.setAdjustViewBounds(true);
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = 2;
-            Bitmap b = BitmapFactory.decodeStream(in, null, o);
-            if (b != null) { preview.setImageBitmap(b); preview.setVisibility(View.VISIBLE); }
-        } catch (Exception ignored) { }
+            Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            if (b != null) iv.setImageBitmap(b);
+            previews.addView(iv, lp);
+        }
+    }
+
+    private void saveToGallery() {
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
+            return;
+        }
+        store.setEnabled(false);
+        pool.execute(() -> {
+            try {
+                for (int i = 0; i < files.size(); i++) save(files.get(i), isVideo.get(i));
+                runOnUiThread(() -> {
+                    store.setText("ذخیره شد ✓");
+                    status.setText("توی گالری ذخیره شد (پوشه PostSaver).");
+                });
+            } catch (Exception e) {
+                say("خطا در ذخیره: " + e.getMessage());
+                runOnUiThread(() -> store.setEnabled(true));
+            }
+        });
     }
 
     private void shareAll() {
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (File f : files) uris.add(FileProvider.getUriForFile(this, "ir.hamzah.postsaver.files", f));
         Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
         i.setType("*/*");
-        i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, saved);
+        i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
         i.putExtra(Intent.EXTRA_TEXT, lastCaption);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(i, "ارسال با..."));
     }
 
-    private Uri save(String url, boolean video, String name) throws Exception {
+    private Uri save(File src, boolean video) throws Exception {
+        String name = src.getName();
         String mime = video ? "video/mp4" : "image/jpeg";
         ContentResolver cr = getContentResolver();
         Uri collection = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
@@ -260,7 +308,7 @@ public class MainActivity extends Activity {
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = cr.insert(collection, v);
             if (uri == null) throw new Exception("ذخیره‌سازی ممکن نشد");
-            try (OutputStream os = cr.openOutputStream(uri)) { download(url, os); }
+            try (OutputStream os = cr.openOutputStream(uri)) { copy(src, os); }
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(uri, done, null, null);
@@ -269,7 +317,7 @@ public class MainActivity extends Activity {
         File dir = new File(Environment.getExternalStoragePublicDirectory(dirName), "PostSaver");
         dir.mkdirs();
         File f = new File(dir, name);
-        try (OutputStream os = new FileOutputStream(f)) { download(url, os); }
+        try (OutputStream os = new FileOutputStream(f)) { copy(src, os); }
         ContentValues v = new ContentValues();
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
@@ -277,6 +325,14 @@ public class MainActivity extends Activity {
         Uri uri = cr.insert(collection, v);
         if (uri == null) throw new Exception("ذخیره‌سازی ممکن نشد");
         return uri;
+    }
+
+    private void copy(File src, OutputStream os) throws Exception {
+        try (InputStream in = new FileInputStream(src)) {
+            byte[] b = new byte[16384];
+            int n;
+            while ((n = in.read(b)) > 0) os.write(b, 0, n);
+        }
     }
 
     private void download(String url, OutputStream os) throws Exception {

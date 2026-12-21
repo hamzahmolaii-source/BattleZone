@@ -181,10 +181,26 @@ final class Fetcher {
         }
     }
 
+    static String best(JSONObject n) {
+        String d = n.optString("display_url", "");
+        int bw = 0;
+        JSONArray r = n.optJSONArray("display_resources");
+        if (r != null) {
+            for (int i = 0; i < r.length(); i++) {
+                JSONObject o = r.optJSONObject(i);
+                if (o != null && o.optInt("config_width", 0) > bw && !o.optString("src", "").isEmpty()) {
+                    bw = o.optInt("config_width", 0);
+                    d = o.optString("src", "");
+                }
+            }
+        }
+        return d;
+    }
+
     static void addNode(Post p, JSONObject n) {
         boolean vid = n.optBoolean("is_video", false);
         String v = n.optString("video_url", "");
-        String d = n.optString("display_url", "");
+        String d = best(n);
         if (vid) {
             if (!v.isEmpty()) p.items.add(new Item(v, true));
             else {
