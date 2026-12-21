@@ -224,7 +224,7 @@ public class MainActivity extends Activity {
                 }
                 lastCaption = p.caption;
                 runOnUiThread(() -> {
-                    status.setText("آماده است: " + files.size() + " فایل" + (p.user.isEmpty() ? "" : " از " + p.user) + "\nهنوز توی گالری ذخیره نشده.");
+                    status.setText((p.missingVideo ? "⚠️ ویدیوی این پست پیدا نشد؛ فقط عکسش آمد.\nاینستاگرام لینک ویدیو رو نداد. گزارش زیر رو برای من بفرست:\n" + p.log + "\n" : "") + "آماده است: " + files.size() + " فایل" + (p.user.isEmpty() ? "" : " از " + p.user) + "\nهنوز توی گالری ذخیره نشده.");
                     caption.setText(lastCaption.isEmpty() ? "(کپشن پیدا نشد)" : lastCaption);
                     copy.setVisibility(lastCaption.isEmpty() ? View.GONE : View.VISIBLE);
                     share.setVisibility(View.VISIBLE);

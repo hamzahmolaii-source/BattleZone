@@ -33,6 +33,7 @@ final class Fetcher {
         String user = "";
         String caption = "";
         boolean missingVideo = false;
+        String log = "";
         final List<Item> items = new ArrayList<>();
     }
 
@@ -41,40 +42,61 @@ final class Fetcher {
         return m.find() ? m.group(1) : null;
     }
 
+    static boolean hasVideo(Post p) {
+        if (p == null) return false;
+        for (Item i : p.items) if (i.video) return true;
+        return false;
+    }
+
+    /** True when we still lack a video that the post is supposed to have. */
+    static boolean needVideo(Post p, boolean reelLink) {
+        if (p == null || p.items.isEmpty()) return true;
+        return (reelLink || p.missingVideo) && !hasVideo(p);
+    }
+
+    static void merge(Post dst, Post src) {
+        if (dst.caption.isEmpty()) dst.caption = src.caption;
+        if (dst.user.isEmpty()) dst.user = src.user;
+    }
+
     static Post fetch(String link, StringBuilder log) throws Exception {
         String code = shortcode(link);
         if (code == null) {
             if (link.contains("/stories/")) throw new Exception("استوری پشتیبانی نمی‌شه. فقط پست و ریلز عمومی.");
             throw new Exception("این لینک پست یا ریلز نیست.");
         }
-        Post p = null;
-        try {
-            p = fromEmbed(code);
-            log.append("embed: ").append(p.items.size()).append(" فایل\n");
-        } catch (Exception e) {
-            log.append("embed: ").append(e.getMessage()).append("\n");
-        }
-        if (p == null || p.items.isEmpty() || p.missingVideo) {
+        boolean reel = link.contains("/reel") || link.contains("/tv/");
+        Post best = null;
+        String[] names = {"embed-p", "embed-reel", "graphql", "page-mobile", "og-bot"};
+        for (String name : names) {
+            if (best != null && !needVideo(best, reel)) break;
+            Post q = null;
             try {
-                Post q = fromOg(link, code);
-                log.append("og: ").append(q.items.size()).append(" فایل\n");
-                if (!q.items.isEmpty()) {
-                    if (p != null) {
-                        if (q.caption.isEmpty()) q.caption = p.caption;
-                        if (q.user.isEmpty()) q.user = p.user;
-                        if (!p.items.isEmpty() && !p.missingVideo) q = p;
-                    }
-                    p = q;
+                switch (name) {
+                    case "embed-p": q = fromEmbed("https://www.instagram.com/p/" + code + "/embed/captioned/"); break;
+                    case "embed-reel": q = fromEmbed("https://www.instagram.com/reel/" + code + "/embed/captioned/"); break;
+                    case "graphql": q = fromGraphql(code); break;
+                    case "page-mobile": q = fromPage(link, code, UA_MOBILE); break;
+                    default: q = fromOg(link, code); break;
                 }
+                log.append(name).append(": ").append(q.items.size()).append(" فایل")
+                        .append(hasVideo(q) ? " (با ویدیو)" : "").append("\n");
             } catch (Exception e) {
-                log.append("og: ").append(e.getMessage()).append("\n");
+                log.append(name).append(": ").append(e.getMessage()).append("\n");
             }
+            if (q == null || q.items.isEmpty()) continue;
+            if (best == null) { best = q; continue; }
+            // keep whichever has the video; fill missing caption/user from the other
+            if (hasVideo(q) && !hasVideo(best)) { merge(q, best); best = q; }
+            else merge(best, q);
         }
-        if (p == null || p.items.isEmpty()) {
+        if (best == null || best.items.isEmpty()) {
             throw new Exception("نتونستم محتوا رو بگیرم. پست خصوصیه یا اینستاگرام جلوش رو گرفته. VPN روشنه؟\n\n" + log);
         }
-        p.code = code;
-        return p;
+        best.code = code;
+        best.missingVideo = needVideo(best, reel);
+        best.log = log.toString();
+        return best;
     }
 
     static String get(String url, String ua) throws IOException {
@@ -101,8 +123,8 @@ final class Fetcher {
     }
 
     // ---- embed page ----
-    static Post fromEmbed(String code) throws Exception {
-        String html = get("https://www.instagram.com/p/" + code + "/embed/captioned/", UA_MOBILE);
+    static Post fromEmbed(String url) throws Exception {
+        String html = get(url, UA_MOBILE);
         Post p = new Post();
         JSONObject media = null;
         Matcher m = Pattern.compile("\"contextJSON\":\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(html);
@@ -120,11 +142,15 @@ final class Fetcher {
         }
         if (media != null) {
             fill(p, media);
+            if (p.missingVideo || (!hasVideo(p) && html.contains("video"))) {
+                String v = scanVideo(html);
+                if (v != null) { p.items.clear(); p.items.add(new Item(v, true)); p.missingVideo = false; }
+            }
             return p;
         }
         // last resort: read the visible page
-        Matcher v = Pattern.compile("<video[^>]+src=\"([^\"]+)\"").matcher(html);
-        if (v.find()) p.items.add(new Item(decode(v.group(1)), true));
+        String sv = scanVideo(html);
+        if (sv != null) p.items.add(new Item(sv, true));
         else {
             Matcher im = Pattern.compile("EmbeddedMediaImage[^>]*?src=\"([^\"]+)\"").matcher(html);
             if (im.find()) p.items.add(new Item(decode(im.group(1)), false));
@@ -210,6 +236,79 @@ final class Fetcher {
         } else if (!d.isEmpty()) {
             p.items.add(new Item(d, false));
         }
+    }
+
+    // ---- helpers for raw page text ----
+    static String unesc(String s) {
+        return s.replace("\\u0026", "&").replace("\\/", "/").replace("&amp;", "&");
+    }
+
+    /** Looks for a video file link anywhere in the page text (JSON blobs, ld+json, video tags). */
+    static String scanVideo(String html) {
+        String[] pats = {
+            "\"video_url\"\\s*:\\s*\"(https:[^\"]+)\"",
+            "\"video_versions\"\\s*:\\s*\\[\\s*\\{[^\\]]*?\"url\"\\s*:\\s*\"(https:[^\"]+)\"",
+            "\"contentUrl\"\\s*:\\s*\"(https:[^\"]+)\"",
+            "<video[^>]+src=\"(https:[^\"]+)\"",
+            "property=\"og:video(?::secure_url)?\"[^>]*content=\"(https:[^\"]+)\"",
+            "content=\"(https:[^\"]+)\"[^>]*property=\"og:video(?::secure_url)?\""
+        };
+        for (String pt : pats) {
+            Matcher m = Pattern.compile(pt, Pattern.DOTALL).matcher(html);
+            while (m.find()) {
+                String u = unesc(m.group(1));
+                if (u.contains(".mp4") || u.contains("video") || u.contains("/v/")) return u;
+            }
+        }
+        return null;
+    }
+
+    static String post(String url, String body, String ua) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("User-Agent", ua);
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        c.setRequestProperty("X-IG-App-ID", "936619743392459");
+        c.setRequestProperty("X-Requested-With", "XMLHttpRequest");
+        c.setRequestProperty("Referer", "https://www.instagram.com/");
+        c.getOutputStream().write(body.getBytes("UTF-8"));
+        int status = c.getResponseCode();
+        if (status >= 400) throw new IOException("HTTP " + status);
+        try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+
+    // ---- Instagram web GraphQL (no login, public posts) ----
+    static Post fromGraphql(String code) throws Exception {
+        String vars = "{\"shortcode\":\"" + code + "\",\"fetch_tagged_user_count\":null,\"hoisted_comment_id\":null,\"hoisted_reply_id\":null}";
+        String body = "variables=" + java.net.URLEncoder.encode(vars, "UTF-8") + "&doc_id=8845758582119845";
+        String txt = post("https://www.instagram.com/graphql/query", body, UA_MOBILE);
+        JSONObject media = findKey(new JSONObject(txt), "xdt_shortcode_media", "shortcode_media");
+        if (media == null) throw new Exception("پاسخ بدون پست");
+        Post p = new Post();
+        fill(p, media);
+        return p;
+    }
+
+    // ---- the normal post page ----
+    static Post fromPage(String link, String code, String ua) throws Exception {
+        String kind = link.contains("/reel") ? "reel" : "p";
+        String html = get("https://www.instagram.com/" + kind + "/" + code + "/", ua);
+        Post p = new Post();
+        String v = scanVideo(html);
+        if (v != null) p.items.add(new Item(v, true));
+        else {
+            String im = meta(html, "og:image");
+            if (im != null) p.items.add(new Item(im, false));
+        }
+        return p;
     }
 
     // ---- link preview tags (what Instagram shows to apps that preview links) ----
