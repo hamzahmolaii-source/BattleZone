@@ -213,6 +213,17 @@ public class MainActivity extends Activity {
                 dir.mkdirs();
                 StringBuilder log = new StringBuilder();
                 Fetcher.Post p = Fetcher.fetch(link, log);
+                if (p.missingVideo && p.code != null) {
+                    say("در حال پیدا کردن ویدیو با مرورگر داخلی...");
+                    String vurl = null;
+                    try { vurl = Sniffer.find(MainActivity.this, p.code); } catch (Exception ignored) { }
+                    p.log += "webview: " + (vurl == null ? "پیدا نشد" : "ویدیو پیدا شد") + "\n";
+                    if (vurl != null) {
+                        p.items.clear();
+                        p.items.add(new Fetcher.Item(vurl, true));
+                        p.missingVideo = false;
+                    }
+                }
                 int n = 0;
                 for (Fetcher.Item it : p.items) {
                     n++;
