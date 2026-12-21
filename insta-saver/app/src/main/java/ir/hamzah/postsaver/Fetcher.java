@@ -67,9 +67,9 @@ final class Fetcher {
         }
         boolean reel = link.contains("/reel") || link.contains("/tv/");
         Post best = null;
-        String[] names = {"embed-p", "embed-reel", "graphql", "page-mobile", "og-bot"};
+        String[] names = {"graphql", "embed-p", "embed-reel", "page-mobile", "og-bot"};
         for (String name : names) {
-            if (best != null && !needVideo(best, reel)) break;
+            if (best != null && !needVideo(best, reel) && (reel || !name.equals("embed-reel") && !name.equals("page-mobile") && !name.equals("og-bot"))) break;
             Post q = null;
             try {
                 switch (name) {
@@ -87,8 +87,17 @@ final class Fetcher {
             if (q == null || q.items.isEmpty()) continue;
             if (best == null) { best = q; continue; }
             // keep whichever has the video; fill missing caption/user from the other
-            if (hasVideo(q) && !hasVideo(best)) { merge(q, best); best = q; }
+            if ((hasVideo(q) && !hasVideo(best)) || (q.items.size() > best.items.size() && !(hasVideo(best) && !hasVideo(q)))) { merge(q, best); best = q; }
             else merge(best, q);
+        }
+        if (best != null && !reel && best.items.size() == 1 && !hasVideo(best)) {
+            try {
+                int before = best.items.size();
+                probeSlides(code, best);
+                log.append("slides: ").append(best.items.size() - before).append(" عکس بیشتر\n");
+            } catch (Exception e) {
+                log.append("slides: ").append(e.getMessage()).append("\n");
+            }
         }
         if (best == null || best.items.isEmpty()) {
             throw new Exception("نتونستم محتوا رو بگیرم. پست خصوصیه یا اینستاگرام جلوش رو گرفته. VPN روشنه؟\n\n" + log);
@@ -236,6 +245,33 @@ final class Fetcher {
         } else if (!d.isEmpty()) {
             p.items.add(new Item(d, false));
         }
+    }
+
+    static String stem(String u) {
+        int q = u.indexOf('?');
+        return q < 0 ? u : u.substring(0, q);
+    }
+
+    /** The embed page can show slide N of a carousel (?img_index=N); walk through them. */
+    static void probeSlides(String code, Post p) throws Exception {
+        String first = stem(p.items.get(0).url);
+        List<Item> extra = new ArrayList<>();
+        for (int i = 2; i <= 20; i++) {
+            Post q;
+            try {
+                q = fromEmbed("https://www.instagram.com/p/" + code + "/embed/captioned/?img_index=" + i);
+            } catch (Exception e) {
+                break;
+            }
+            if (q.items.isEmpty()) break;
+            Item it = q.items.get(0);
+            String st = stem(it.url);
+            boolean dup = st.equals(first);
+            for (Item x : extra) if (stem(x.url).equals(st)) dup = true;
+            if (dup) break;
+            extra.add(it);
+        }
+        p.items.addAll(extra);
     }
 
     // ---- helpers for raw page text ----
