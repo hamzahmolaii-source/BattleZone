@@ -259,7 +259,8 @@ public class MainActivity extends Activity {
                     int holders = 0;
                     for (Fetcher.Item it : p.items) if (it.placeholder) holders++;
                     p.log += "api: " + p.items.size() + " مورد (" + holders + " ویدیوی بدون فایل)\n"
-                            + "webview: " + photos + " عکس، " + vids.size() + " ویدیو\n";
+                            + "webview: " + photos + " عکس، " + vids.size() + " ویدیو\n"
+                            + (vids.isEmpty() ? "آدرس‌های دیگر: " + Sniffer.others + "\n" : "");
                     if (!vids.isEmpty()) {
                         if (holders > 0) {
                             int vi = 0;

@@ -21,10 +21,18 @@ import java.util.concurrent.TimeUnit;
 
 /** Loads the reel's embed page in a hidden browser, plays it and catches the real video file address. */
 final class Sniffer {
-    static boolean isVideoUrl(String u) {
-        return u.startsWith("https://") && u.contains(".mp4")
-                && (u.contains("cdninstagram") || u.contains("fbcdn"));
+    static boolean isCdn(String u) {
+        return u.startsWith("https://") && (u.contains("cdninstagram") || u.contains("fbcdn"));
     }
+
+    static boolean isVideoUrl(String u) {
+        if (!isCdn(u)) return false;
+        String st = Fetcher.stem(u);
+        return st.contains(".mp4") || st.contains("/o1/v/") || st.contains("t50.2886-16") || st.contains("t66.30100-16")
+                || st.contains("/v/t16/") || st.contains("/v/t2/") || u.contains("bytestart=");
+    }
+
+    static final List<String> others = new ArrayList<>();
 
     static String clean(String u) {
         return u.replaceAll("[&?]bytestart=\\d+", "").replaceAll("[&?]byteend=\\d+", "");
@@ -114,7 +122,16 @@ final class Sniffer {
 
     static void collect(Map<String, Found> found, String u, int tick) {
         boolean vid = isVideoUrl(u);
-        if (!vid && !isPostPhoto(u)) return;
+        if (!vid && !isPostPhoto(u)) {
+            if (isCdn(u) && others.size() < 10) {
+                String t = Fetcher.stem(u);
+                int sl = t.indexOf('/', 10);
+                t = sl > 0 ? t.substring(sl) : t;
+                if (t.length() > 70) t = t.substring(0, 70);
+                if (!others.contains(t)) others.add(t);
+            }
+            return;
+        }
         if (vid) u = clean(u);
         String st = Fetcher.stem(u);
         Found old = found.get(st);
@@ -134,6 +151,7 @@ final class Sniffer {
         final CountDownLatch latch = new CountDownLatch(1);
         final Map<String, Found> found = new LinkedHashMap<>();
         final int[] tick = {0};
+        synchronized (others) { others.clear(); }
         final WebView[] holder = {null};
         final Handler h = new Handler(Looper.getMainLooper());
         a.runOnUiThread(() -> {
@@ -176,15 +194,15 @@ final class Sniffer {
         int count;
         synchronized (found) { count = found.size(); }
         still = (count == lastCount) ? still + 1 : 0;
-        if (n > 24 || (n >= 4 && still >= 4)) {
+        if (n > 34 || (n >= 12 && still >= 6)) {
             latch.countDown();
             return;
         }
         final int st2 = still;
         String js = "(function(){try{var out=[];document.querySelectorAll('[class*=PlayButton],[class*=playButton],[aria-label*=Play]').forEach(function(x){try{x.click();}catch(e){}});document.querySelectorAll('video').forEach(function(x){x.muted=true;try{x.play();}catch(e){}out.push(x.currentSrc||x.src);});document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
                 + "if(i.srcset)i.srcset.split(',').forEach(function(p){out.push(p.trim().split(' ')[0]);});});"
-                + "var sels=['button[aria-label=\"Next\"]','[aria-label*=Next]','[class*=RightChevron]','[class*=rightChevron]','[class*=NextButton]','[class*=nextButton]','[class*=Next]'];"
-                + "for(var k=0;k<sels.length;k++){var b=document.querySelector(sels[k]);if(b){b.click();break;}}"
+                + "var sels=['button[aria-label=\"Next\"]','[aria-label*=\"next\" i]','[aria-label*=\"بعد\"]','[class*=Chevron]','[class*=arrow]','[aria-label*=Next]','[class*=RightChevron]','[class*=rightChevron]','[class*=NextButton]','[class*=nextButton]','[class*=Next]'];"
+                + "for(var k=0;k<sels.length;k++){var b=document.querySelector(sels[k]);if(b){b.click();break;}}try{document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',keyCode:39,bubbles:true}));}catch(e){}"
                 + "return out.join('\\n');}catch(e){return '';}})()";
         v.evaluateJavascript(js, val -> {
             try {
