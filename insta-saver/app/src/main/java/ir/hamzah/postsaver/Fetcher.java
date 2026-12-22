@@ -25,6 +25,7 @@ final class Fetcher {
     static final class Item {
         final String url;
         final boolean video;
+        boolean placeholder; // a video slide for which we only have its picture
         Item(String url, boolean video) { this.url = url; this.video = video; }
     }
 
@@ -240,7 +241,7 @@ final class Fetcher {
             if (!v.isEmpty()) p.items.add(new Item(v, true));
             else {
                 p.missingVideo = true;
-                if (!d.isEmpty()) p.items.add(new Item(d, false));
+                if (!d.isEmpty()) { Item pi = new Item(d, false); pi.placeholder = true; p.items.add(pi); }
             }
         } else if (!d.isEmpty()) {
             p.items.add(new Item(d, false));

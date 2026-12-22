@@ -106,17 +106,34 @@ final class Sniffer {
         return m.find() ? Integer.parseInt(m.group(1)) : 100000;
     }
 
-    static void collect(Map<String, String> found, String u) {
-        if (!isPostPhoto(u)) return;
+    static final class Found {
+        String url;
+        boolean video;
+        int tick;
+    }
+
+    static void collect(Map<String, Found> found, String u, int tick) {
+        boolean vid = isVideoUrl(u);
+        if (!vid && !isPostPhoto(u)) return;
+        if (vid) u = clean(u);
         String st = Fetcher.stem(u);
-        String old = found.get(st);
-        if (old == null || sizeOf(u) > sizeOf(old)) found.put(st, u);
+        Found old = found.get(st);
+        if (old == null) {
+            Found f = new Found();
+            f.url = u;
+            f.video = vid;
+            f.tick = tick;
+            found.put(st, f);
+        } else if (!vid && sizeOf(u) > sizeOf(old.url)) {
+            old.url = u;
+        }
     }
 
     /** Opens the post in a hidden browser, taps "next" through the carousel and returns every photo address it saw. */
-    static List<String> slides(Activity a, String code) throws InterruptedException {
+    static List<Found> slides(Activity a, String code) throws InterruptedException {
         final CountDownLatch latch = new CountDownLatch(1);
-        final Map<String, String> found = new LinkedHashMap<>();
+        final Map<String, Found> found = new LinkedHashMap<>();
+        final int[] tick = {0};
         final WebView[] holder = {null};
         final Handler h = new Handler(Looper.getMainLooper());
         a.runOnUiThread(() -> {
@@ -131,13 +148,13 @@ final class Sniffer {
             w.setWebViewClient(new WebViewClient() {
                 @Override
                 public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                    synchronized (found) { collect(found, r.getUrl().toString()); }
+                    synchronized (found) { collect(found, r.getUrl().toString(), tick[0]); }
                     return null;
                 }
 
                 @Override
                 public void onPageFinished(WebView v, String url) {
-                    slidePoll(v, h, found, latch, 0, 0, -1);
+                    slidePoll(v, h, found, tick, latch, 0, 0, -1);
                 }
             });
             w.loadUrl("https://www.instagram.com/p/" + code + "/embed/");
@@ -154,7 +171,8 @@ final class Sniffer {
         synchronized (found) { return new ArrayList<>(found.values()); }
     }
 
-    private static void slidePoll(WebView v, Handler h, Map<String, String> found, CountDownLatch latch, int n, int still, int lastCount) {
+    private static void slidePoll(WebView v, Handler h, Map<String, Found> found, int[] tick, CountDownLatch latch, int n, int still, int lastCount) {
+        tick[0] = n;
         int count;
         synchronized (found) { count = found.size(); }
         still = (count == lastCount) ? still + 1 : 0;
@@ -163,7 +181,7 @@ final class Sniffer {
             return;
         }
         final int st2 = still;
-        String js = "(function(){try{var out=[];document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
+        String js = "(function(){try{var out=[];document.querySelectorAll('video').forEach(function(x){x.muted=true;try{x.play();}catch(e){}out.push(x.currentSrc||x.src);});document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
                 + "if(i.srcset)i.srcset.split(',').forEach(function(p){out.push(p.trim().split(' ')[0]);});});"
                 + "var sels=['button[aria-label=\"Next\"]','[aria-label*=Next]','[class*=RightChevron]','[class*=rightChevron]','[class*=NextButton]','[class*=nextButton]','[class*=Next]'];"
                 + "for(var k=0;k<sels.length;k++){var b=document.querySelector(sels[k]);if(b){b.click();break;}}"
@@ -174,12 +192,12 @@ final class Sniffer {
                     Object o = new JSONTokener(val).nextValue();
                     if (o instanceof String) {
                         for (String u : ((String) o).split("\\n")) {
-                            synchronized (found) { collect(found, u.trim()); }
+                            synchronized (found) { collect(found, u.trim(), n); }
                         }
                     }
                 }
             } catch (Exception ignored) { }
         });
-        h.postDelayed(() -> slidePoll(v, h, found, latch, n + 1, st2, count), 1300);
+        h.postDelayed(() -> slidePoll(v, h, found, tick, latch, n + 1, st2, count), 1300);
     }
 }

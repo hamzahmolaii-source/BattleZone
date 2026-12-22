@@ -248,7 +248,42 @@ public class MainActivity extends Activity {
                 StringBuilder log = new StringBuilder();
                 Fetcher.Post p = Fetcher.fetch(link, log);
                 boolean reel = link.contains("/reel") || link.contains("/tv/");
-                if (p.missingVideo && p.code != null) {
+                int holders = 0;
+                for (Fetcher.Item it : p.items) if (it.placeholder) holders++;
+                if (p.missingVideo && p.code != null && !reel && (p.items.size() > 1 || holders == 0)) {
+                    // a slideshow that contains videos
+                    say(st, "این پست ویدیو داره؛ در حال پیدا کردن همه‌ی اسلایدها با مرورگر داخلی...");
+                    List<Sniffer.Found> fl = new ArrayList<>();
+                    try { fl = Sniffer.slides(MainActivity.this, p.code); } catch (Exception ignored) { }
+                    List<String> vids = new ArrayList<>();
+                    for (Sniffer.Found x : fl) if (x.video) vids.add(x.url);
+                    p.log += "webview-slides: " + fl.size() + " مورد، " + vids.size() + " ویدیو\n";
+                    if (p.items.size() > 1) {
+                        int vi = 0;
+                        for (int i = 0; i < p.items.size() && vi < vids.size(); i++) {
+                            if (p.items.get(i).placeholder) p.items.set(i, new Fetcher.Item(vids.get(vi++), true));
+                        }
+                        boolean left = false;
+                        for (Fetcher.Item it : p.items) if (it.placeholder) left = true;
+                        p.missingVideo = left;
+                    } else if (!fl.isEmpty()) {
+                        // only the first slide was known: rebuild from what the browser saw, ignoring posters shown with a video
+                        ArrayList<Fetcher.Item> built = new ArrayList<>();
+                        for (Sniffer.Found x : fl) {
+                            if (!x.video) {
+                                boolean poster = false;
+                                for (Sniffer.Found y : fl) if (y.video && Math.abs(y.tick - x.tick) <= 1) poster = true;
+                                if (poster) continue;
+                            }
+                            built.add(new Fetcher.Item(x.url, x.video));
+                        }
+                        if (!built.isEmpty()) {
+                            p.items.clear();
+                            p.items.addAll(built);
+                            p.missingVideo = !Fetcher.hasVideo(p);
+                        }
+                    }
+                } else if (p.missingVideo && p.code != null) {
                     say(st, "در حال پیدا کردن ویدیو با مرورگر داخلی...");
                     String vurl = null;
                     try { vurl = Sniffer.find(MainActivity.this, p.code); } catch (Exception ignored) { }
@@ -260,12 +295,12 @@ public class MainActivity extends Activity {
                     }
                 } else if (!reel && p.items.size() <= 1 && !Fetcher.hasVideo(p) && p.code != null) {
                     say(st, "در حال پیدا کردن بقیه‌ی عکس‌ها با مرورگر داخلی...");
-                    List<String> urls = new ArrayList<>();
-                    try { urls = Sniffer.slides(MainActivity.this, p.code); } catch (Exception ignored) { }
-                    p.log += "webview-slides: " + urls.size() + " عکس\n";
-                    if (urls.size() > p.items.size()) {
+                    List<Sniffer.Found> fl = new ArrayList<>();
+                    try { fl = Sniffer.slides(MainActivity.this, p.code); } catch (Exception ignored) { }
+                    p.log += "webview-slides: " + fl.size() + " مورد\n";
+                    if (fl.size() > p.items.size()) {
                         p.items.clear();
-                        for (String u : urls) p.items.add(new Fetcher.Item(u, false));
+                        for (Sniffer.Found x : fl) p.items.add(new Fetcher.Item(x.url, x.video));
                     }
                 }
                 final Result res = new Result();
