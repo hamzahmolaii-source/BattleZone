@@ -10,6 +10,12 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONTokener;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -84,5 +90,96 @@ final class Sniffer {
             }
         });
         h.postDelayed(() -> poll(v, h, res, latch, n + 1), 1200);
+    }
+
+    // ---------- photos of a multi-photo post ----------
+    static boolean isPostPhoto(String u) {
+        if (!u.startsWith("https://") || !(u.contains("cdninstagram") || u.contains("fbcdn"))) return false;
+        String st = Fetcher.stem(u);
+        if (!st.endsWith(".jpg") && !st.endsWith(".jpeg") && !st.endsWith(".webp")) return false;
+        if (!st.contains("-15/")) return false; // posts; profile pictures use another path
+        return !(u.contains("s150x150") || u.contains("s240x240") || u.contains("s320x320") || u.contains("p100x100"));
+    }
+
+    static int sizeOf(String u) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[sp](\\d+)x\\d+").matcher(u);
+        return m.find() ? Integer.parseInt(m.group(1)) : 100000;
+    }
+
+    static void collect(Map<String, String> found, String u) {
+        if (!isPostPhoto(u)) return;
+        String st = Fetcher.stem(u);
+        String old = found.get(st);
+        if (old == null || sizeOf(u) > sizeOf(old)) found.put(st, u);
+    }
+
+    /** Opens the post in a hidden browser, taps "next" through the carousel and returns every photo address it saw. */
+    static List<String> slides(Activity a, String code) throws InterruptedException {
+        final CountDownLatch latch = new CountDownLatch(1);
+        final Map<String, String> found = new LinkedHashMap<>();
+        final WebView[] holder = {null};
+        final Handler h = new Handler(Looper.getMainLooper());
+        a.runOnUiThread(() -> {
+            WebView w = new WebView(a);
+            holder[0] = w;
+            WebSettings s = w.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setDomStorageEnabled(true);
+            s.setUserAgentString(Fetcher.UA_MOBILE);
+            ((ViewGroup) a.getWindow().getDecorView()).addView(w, new ViewGroup.LayoutParams(400, 600));
+            w.setAlpha(0.01f);
+            w.setWebViewClient(new WebViewClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    synchronized (found) { collect(found, r.getUrl().toString()); }
+                    return null;
+                }
+
+                @Override
+                public void onPageFinished(WebView v, String url) {
+                    slidePoll(v, h, found, latch, 0, 0, -1);
+                }
+            });
+            w.loadUrl("https://www.instagram.com/p/" + code + "/embed/");
+        });
+        latch.await(40, TimeUnit.SECONDS);
+        a.runOnUiThread(() -> {
+            WebView w = holder[0];
+            if (w != null) {
+                w.stopLoading();
+                ((ViewGroup) a.getWindow().getDecorView()).removeView(w);
+                w.destroy();
+            }
+        });
+        synchronized (found) { return new ArrayList<>(found.values()); }
+    }
+
+    private static void slidePoll(WebView v, Handler h, Map<String, String> found, CountDownLatch latch, int n, int still, int lastCount) {
+        int count;
+        synchronized (found) { count = found.size(); }
+        still = (count == lastCount) ? still + 1 : 0;
+        if (n > 24 || (n >= 4 && still >= 4)) {
+            latch.countDown();
+            return;
+        }
+        final int st2 = still;
+        String js = "(function(){try{var out=[];document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
+                + "if(i.srcset)i.srcset.split(',').forEach(function(p){out.push(p.trim().split(' ')[0]);});});"
+                + "var sels=['button[aria-label=\"Next\"]','[aria-label*=Next]','[class*=RightChevron]','[class*=rightChevron]','[class*=NextButton]','[class*=nextButton]','[class*=Next]'];"
+                + "for(var k=0;k<sels.length;k++){var b=document.querySelector(sels[k]);if(b){b.click();break;}}"
+                + "return out.join('\\n');}catch(e){return '';}})()";
+        v.evaluateJavascript(js, val -> {
+            try {
+                if (val != null && !val.equals("null")) {
+                    Object o = new JSONTokener(val).nextValue();
+                    if (o instanceof String) {
+                        for (String u : ((String) o).split("\\n")) {
+                            synchronized (found) { collect(found, u.trim()); }
+                        }
+                    }
+                }
+            } catch (Exception ignored) { }
+        });
+        h.postDelayed(() -> slidePoll(v, h, found, latch, n + 1, st2, count), 1300);
     }
 }
