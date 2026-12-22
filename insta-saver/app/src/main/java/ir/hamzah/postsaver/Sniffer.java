@@ -181,7 +181,7 @@ final class Sniffer {
             return;
         }
         final int st2 = still;
-        String js = "(function(){try{var out=[];document.querySelectorAll('video').forEach(function(x){x.muted=true;try{x.play();}catch(e){}out.push(x.currentSrc||x.src);});document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
+        String js = "(function(){try{var out=[];document.querySelectorAll('[class*=PlayButton],[class*=playButton],[aria-label*=Play]').forEach(function(x){try{x.click();}catch(e){}});document.querySelectorAll('video').forEach(function(x){x.muted=true;try{x.play();}catch(e){}out.push(x.currentSrc||x.src);});document.querySelectorAll('img').forEach(function(i){out.push(i.currentSrc||i.src);"
                 + "if(i.srcset)i.srcset.split(',').forEach(function(p){out.push(p.trim().split(' ')[0]);});});"
                 + "var sels=['button[aria-label=\"Next\"]','[aria-label*=Next]','[class*=RightChevron]','[class*=rightChevron]','[class*=NextButton]','[class*=nextButton]','[class*=Next]'];"
                 + "for(var k=0;k<sels.length;k++){var b=document.querySelector(sels[k]);if(b){b.click();break;}}"
