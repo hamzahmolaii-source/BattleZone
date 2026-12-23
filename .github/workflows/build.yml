@@ -2,7 +2,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['insta-saver/**', 'messenger/**', '.github/workflows/insta.yml', '.github/workflows/messenger.yml']
+    paths-ignore: ['insta-saver/**', 'messenger/**', 'audio-saver/**', '.github/workflows/insta.yml', '.github/workflows/messenger.yml', '.github/workflows/audio.yml']
   workflow_dispatch:
 permissions:
   contents: write
