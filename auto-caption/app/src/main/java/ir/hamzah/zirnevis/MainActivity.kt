@@ -20,15 +20,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -74,13 +71,21 @@ class MainActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    private fun spinner(items: List<String>, initial: Int, changed: (Int) -> Unit) = Spinner(this).apply {
-        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
-        setSelection(initial)
-        onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = changed(position)
-            override fun onNothingSelected(p: AdapterView<*>?) {}
+    /** A button that steps through its choices on every tap. */
+    private fun choice(title: String, items: List<String>, initial: Int, changed: (Int) -> Unit): Button {
+        var index = initial.coerceIn(0, items.size - 1)
+        fun label() = title + "\n" + items[index]
+        val b = button(label(), Color.rgb(44, 44, 60)) {}
+        b.textSize = 13f
+        b.setPadding(0, 0, 0, 0)
+        b.setOnClickListener {
+            if (!busy) {
+                index = (index + 1) % items.size
+                b.text = label()
+                changed(index)
+            }
         }
+        return b
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,6 +109,9 @@ class MainActivity : Activity() {
         val video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val playerView = PlayerView(this)
         playerView.player = player
+        playerView.controllerAutoShow = false
+        playerView.setShowPreviousButton(false)
+        playerView.setShowNextButton(false)
         video.addView(playerView)
         preview = object : View(this) {
             override fun onDraw(canvas: Canvas) {
@@ -126,18 +134,17 @@ class MainActivity : Activity() {
 
         fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
         val options = LinearLayout(this)
-        options.addView(spinner(listOf("سفید", "زرد", "کادر"), painter.style) { painter.style = it; save("style", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        options.addView(spinner(listOf("ریز", "متوسط", "درشت"), painter.size) { painter.size = it; save("size", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        options.addView(spinner(listOf("پایین", "وسط", "بالا"), painter.position) { painter.position = it; save("position", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        fun cell() = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
+        options.addView(choice("ظاهر", listOf("سفید", "زرد", "کادر"), painter.style) { painter.style = it; save("style", it) }, cell())
+        options.addView(choice("اندازه", listOf("ریز", "متوسط", "درشت"), painter.size) { painter.size = it; save("size", it) }, cell())
+        options.addView(choice("جای متن", listOf("پایین", "وسط", "بالا"), painter.position) { painter.position = it; save("position", it) }, cell())
         val counts = listOf(2, 4, 6, 9)
-        options.addView(spinner(counts.map { "$it کلمه" }, counts.indexOf(maxWords).coerceAtLeast(0)) {
-            if (counts[it] != maxWords) {
-                maxWords = counts[it]
-                save("words", maxWords)
-                if (words.isNotEmpty()) { captions = Captions.group(words, maxWords); showCaptions() }
-            }
-        }, LinearLayout.LayoutParams(0, dp(44), 1.2f))
-        root.addView(options)
+        options.addView(choice("هر سطر", counts.map { "$it کلمه" }, counts.indexOf(maxWords)) {
+            maxWords = counts[it]
+            save("words", maxWords)
+            if (words.isNotEmpty()) { captions = Captions.group(words, maxWords); showCaptions() }
+        }, cell())
+        root.addView(options, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         status = TextView(this).apply {
             text = "یک ویدیو با صدای فارسی انتخاب کنید"

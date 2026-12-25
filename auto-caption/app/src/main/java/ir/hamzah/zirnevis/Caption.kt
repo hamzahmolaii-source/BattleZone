@@ -19,6 +19,17 @@ object Captions {
             line.add(w)
         }
         flush()
+        // do not leave a single word alone when it belongs to the line before it
+        var i = 1
+        while (i < result.size) {
+            val c = result[i]
+            val p = result[i - 1]
+            if (!c.text.contains(' ') && c.start - p.end < 0.3f) {
+                p.end = c.end
+                p.text += " " + c.text
+                result.removeAt(i)
+            } else i++
+        }
         for (i in 0 until result.size - 1) result[i].end = minOf(result[i].end, result[i + 1].start)
         return result
     }
