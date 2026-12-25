@@ -1,0 +1,98 @@
+<!doctype html><html lang="fa"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><style>body{margin:0}</style>
+<title>لیزرباز</title>
+<meta name="claude:search" content="بازی لیزرتگ واقعیت افزوده با دوربین گوشی: ربات‌های پرنده دور شما می‌چرخند و با لیزر می‌زنیدشان. AR laser tag shooter.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--ink:#0b0f1e;--paper:#eef4ff;--hot:#ff3d7f;--cyan:#27e1ff;--glass:rgba(8,14,32,.6);color-scheme:dark}
+html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--paper);font-family:Vazirmatn,Tahoma,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none}
+[hidden]{display:none!important}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#wrap{position:relative;height:100%;pointer-events:none;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.p{position:absolute;background:var(--glass);border-radius:10px;padding:5px 12px;font-weight:700;direction:rtl;font-size:14px}
+#info{left:50%;transform:translateX(-50%);top:8px;white-space:nowrap}
+#hpb{position:absolute;left:16px;right:16px;bottom:14px;height:10px;background:#0009;border-radius:5px;overflow:hidden}#hpb i{display:block;height:100%;background:var(--cyan)}
+button{font-family:inherit;font-weight:700;color:var(--paper);background:var(--glass);border:2px solid #eef4ff66;border-radius:14px;pointer-events:auto;touch-action:none;cursor:pointer}
+#fire{position:absolute;right:20px;bottom:36px;width:96px;height:96px;border-radius:50%;background:#ff3d7fcc;font-size:18px}
+#reload{position:absolute;left:20px;bottom:36px;width:96px;height:56px}
+#msg{position:absolute;top:24%;left:0;width:100%;text-align:center;direction:rtl;font-size:26px;font-weight:900;text-shadow:0 2px 8px #000}
+#screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;gap:12px;text-align:center;direction:rtl;background:#0b0f1edd;overflow:auto;padding:12px 20px;pointer-events:auto}
+h1{margin:0;font-size:44px;color:var(--cyan)}#screen p{margin:0;max-width:420px;line-height:1.9;font-size:14px}
+#cam{padding:12px 30px;font-size:18px;background:var(--hot)}#nocam{padding:9px 24px;font-size:15px}
+</style>
+<video id="vid" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="wrap">
+<div id="hud" hidden><div class="p" id="info"></div><div id="msg"></div><div id="hpb"><i id="hp"></i></div><button id="reload">پر کردن</button><button id="fire">شلیک</button></div>
+<div id="screen"><h1 id="title">لیزرباز</h1>
+<p id="desc">ربات‌های پرنده دورتان می‌چرخند. گوشی را بچرخانید، نشانه بگیرید و بزنید.</p>
+<button id="cam">بازی با دوربین</button><button id="nocam">بازی بدون دوربین</button>
+<p>اگر چرخاندن گوشی کار نکرد، انگشت را روی صفحه بکشید.</p></div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d'),PI=Math.PI,rnd=(a,b)=>a+Math.random()*(b-a),fa=n=>n.toLocaleString('fa');
+let yaw=0,pitch=0,basis=null,sensor=0,useCam=false,stream=null;
+let running=false,drones=[],bolts=[],bits=[],hp=100,ammo=12,reloading=0,cool=0,wave=0,score=0,flash=0,beam=0,time=0,msgT=0,holding=false;
+let perms=null;try{window.claude&&window.claude.use&&window.claude.use('permissions').then(p=>perms=p)}catch(e){}
+let AC;function tone(f,f2,d,type,v){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume();const o=AC.createOscillator(),a=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,AC.currentTime);o.frequency.exponentialRampToValueAtTime(f2,AC.currentTime+d);a.gain.setValueAtTime(v,AC.currentTime);a.gain.exponentialRampToValueAtTime(.001,AC.currentTime+d);o.connect(a);a.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+/* device orientation -> camera basis (world z is up) */
+function onOri(e){if(e.alpha==null||e.beta==null)return;const d=PI/180,a=e.alpha*d,b=e.beta*d,c=e.gamma*d,cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(c),sG=Math.sin(c);
+const X=[cA*cG-sA*sB*sG,sA*cG+cA*sB*sG,-cB*sG],Y=[-sA*cB,cA*cB,sB],Z=[cA*sG+sA*sB*cG,sA*sG-cA*sB*cG,cB*cG];
+const s=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*d,cs=Math.cos(s),sn=Math.sin(s);
+basis={r:[0,1,2].map(i=>X[i]*cs+Y[i]*sn),u:[0,1,2].map(i=>Y[i]*cs-X[i]*sn),f:Z.map(v=>-v)};sensor=performance.now()}
+addEventListener('deviceorientation',onOri);
+function view(){if(basis&&performance.now()-sensor<1000)return basis;const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+return{f:[sy*cp,cy*cp,sp],r:[cy,-sy,0],u:[-sy*sp,-cy*sp,cp]}}
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const pos=d=>[Math.sin(d.a)*Math.cos(d.e)*d.d,Math.cos(d.a)*Math.cos(d.e)*d.d,Math.sin(d.e)*d.d];
+function project(p,B,w,h){const z=dot(p,B.f);if(z<.3)return null;const k=Math.max(w,h)*.75;return[w/2+dot(p,B.r)/z*k,h/2-dot(p,B.u)/z*k,k/z]}
+function say(t,s=1.4){$('msg').textContent=t;msgT=s}
+function nextWave(){wave++;const B=view(),h=Math.atan2(B.f[0],B.f[1]),n=2+wave;for(let i=0;i<n;i++)drones.push({a:h+(i?rnd(-PI,PI):0),e:rnd(-.2,.45),d:rnd(6,11),va:rnd(.15,.35+wave*.05)*(Math.random()<.5?-1:1),ph:rnd(0,7),hp:wave>2&&i%4===3?3:1,shoot:rnd(2.5,6)});say('موج '+fa(wave));hp=Math.min(100,hp+20)}
+function start(){running=true;drones=[];bolts=[];bits=[];hp=100;ammo=12;reloading=0;wave=0;score=0;$('screen').hidden=true;$('hud').hidden=false;nextWave();hudUp()}
+function end(){running=false;holding=false;$('title').textContent='تمام شد';$('desc').textContent='امتیاز: '+fa(score)+' · موج '+fa(wave);$('screen').hidden=false;$('hud').hidden=true;stopCam()}
+function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;useCam=false;$('vid').srcObject=null}
+async function askMotion(){try{if(perms)await perms.request(['motion']);if(window.DeviceMotionEvent&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission()}catch(e){}}
+$('cam').onclick=async()=>{tone(440,880,.15,'triangle',.1);try{if(!navigator.mediaDevices)throw 0;stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});$('vid').srcObject=stream;useCam=true;askMotion();start()}
+catch(e){$('desc').textContent='دوربین اینجا باز نشد. اجازهٔ دوربین را بدهید یا بدون دوربین بازی کنید.'}};
+$('nocam').onclick=()=>{tone(440,880,.15,'triangle',.1);stopCam();askMotion();start()};
+function reload(){if(!reloading&&ammo<12){reloading=1.1;tone(200,600,.25,'square',.06)}}
+function fire(){if(!running||cool>0||reloading)return;if(ammo<=0){reload();return}ammo--;cool=.22;beam=.1;tone(1400,200,.14,'sawtooth',.08);
+const B=view(),w=cv.width,h=cv.height;let best=null,bz=1e9;for(const d of drones){const p=pos(d),s=project(p,B,w,h);if(!s)continue;if(Math.hypot(s[0]-w/2,s[1]-h/2)<s[2]*.62+w*.012&&d.d<bz){best=d;bz=d.d}}
+if(best){best.hp--;const p=pos(best);for(let i=0;i<(best.hp?6:26);i++)bits.push({p:p.slice(),v:[rnd(-3,3),rnd(-3,3),rnd(-2,4)],life:rnd(.3,.8),c:i%2?'#27e1ff':'#ffd23d'});
+if(!best.hp){drones.splice(drones.indexOf(best),1);score+=10*wave;tone(220,40,.35,'square',.14);if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}if(!drones.length)nextWave()}else tone(500,300,.08,'square',.1)}
+if(!ammo)reload();hudUp()}
+function hudUp(){$('info').textContent='موج '+fa(wave)+' · امتیاز '+fa(score)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=Math.max(0,hp)+'%'}
+$('fire').addEventListener('pointerdown',e=>{e.preventDefault();holding=true;fire()});for(const t of['pointerup','pointercancel','pointerleave'])$('fire').addEventListener(t,()=>holding=false);
+$('reload').addEventListener('pointerdown',e=>{e.preventDefault();reload()});
+let drag=null;cv.addEventListener('pointerdown',e=>drag={id:e.pointerId,x:e.clientX,y:e.clientY});
+cv.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id){yaw-=(e.clientX-drag.x)*.005;pitch=Math.max(-1.2,Math.min(1.2,pitch+(e.clientY-drag.y)*.005));drag.x=e.clientX;drag.y=e.clientY}});
+for(const t of['pointerup','pointercancel'])cv.addEventListener(t,()=>drag=null);
+addEventListener('keydown',e=>{if(e.code==='Space'&&running){e.preventDefault();fire()}if(e.code==='KeyR')reload()});
+function update(dt){cool-=dt;if(holding)fire();if(reloading){reloading-=dt;if(reloading<=0){reloading=0;ammo=12}}
+for(const d of drones){d.a+=d.va*dt;d.e+=Math.sin(time*2+d.ph)*.12*dt;d.d=Math.max(4,d.d-.12*dt);if((d.shoot-=dt)<0){d.shoot=rnd(3,6)-Math.min(1.8,wave*.2);bolts.push({p:pos(d),life:1.6});tone(300,120,.2,'sine',.08)}}
+/* enemy bolts fly at the player; shoot the drone first or they land */
+for(const b of bolts){b.life-=dt;const k=Math.max(0,1-dt/Math.max(b.life,dt));b.p=b.p.map(v=>v*k);if(b.life<=0){hp-=8;flash=.4;tone(120,40,.3,'sawtooth',.18);if(navigator.vibrate)try{navigator.vibrate(120)}catch(e){}}}
+bolts=bolts.filter(b=>b.life>0);hudUp();if(hp<=0)end()}
+function drawDrone(s,d){const[x,y,k]=s,r=k*.42,big=d.hp>1,col=big?'#ffb52e':'#ff3d7f';g.save();g.translate(x,y);
+g.shadowColor=col;g.shadowBlur=18;g.strokeStyle=col;g.lineWidth=Math.max(2,r*.08);
+for(const q of[-1,1]){g.beginPath();g.moveTo(q*r*.7,0);g.lineTo(q*r*1.45,-r*.35);g.stroke();g.beginPath();g.ellipse(q*r*1.45,-r*.45,r*.55*Math.abs(Math.cos(time*30))+r*.1,r*.07,0,0,7);g.stroke()}
+const gr=g.createRadialGradient(-r*.3,-r*.4,r*.1,0,0,r);gr.addColorStop(0,'#c9d6f5');gr.addColorStop(.5,'#46557d');gr.addColorStop(1,'#10172e');g.fillStyle=gr;g.beginPath();g.ellipse(0,0,r,r*.72,0,0,7);g.fill();g.stroke();
+g.fillStyle=col;g.beginPath();g.arc(0,r*.05,r*.3,0,7);g.fill();g.shadowBlur=0;g.fillStyle='#fff';g.beginPath();g.arc(-r*.08,-r*.03,r*.09,0,7);g.fill();g.restore()}
+function render(){const w=innerWidth,h=innerHeight;if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}g.clearRect(0,0,w,h);const B=view();
+if(!useCam){const sky=g.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#0b0f1e');sky.addColorStop(1,'#1b2250');g.fillStyle=sky;g.fillRect(0,0,w,h);g.strokeStyle='#27e1ff55';g.lineWidth=1;
+for(let i=-20;i<=20;i+=2)for(const[a,b]of[[[i,-20],[i,20]],[[-20,i],[20,i]]]){let last=null;for(let j=0;j<=20;j++){const t=j/20,p=project([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,-3],B,w,h);if(p&&last){g.beginPath();g.moveTo(last[0],last[1]);g.lineTo(p[0],p[1]);g.stroke()}last=p}}}
+if($('hud').hidden)return;
+for(const d of drones.slice().sort((a,b)=>b.d-a.d)){const s=project(pos(d),B,w,h);if(s)drawDrone(s,d)}
+for(const b of bolts){const s=project(b.p,B,w,h);if(s){g.fillStyle='#ff5a3d';g.shadowColor='#ff5a3d';g.shadowBlur=20;g.beginPath();g.arc(s[0],s[1],Math.min(60,s[2]*.12),0,7);g.fill();g.shadowBlur=0}}
+for(const p of bits){const s=project(p.p,B,w,h);if(s){g.fillStyle=p.c;g.fillRect(s[0],s[1],s[2]*.08+2,s[2]*.08+2)}}
+/* arrow toward the nearest drone that is off screen */
+let near=null;if(!drones.some(d=>{const s=project(pos(d),B,w,h);return s&&s[0]>0&&s[0]<w&&s[1]>0&&s[1]<h}))near=drones[0];
+if(near){const p=pos(near),a=Math.atan2(-dot(p,B.u),dot(p,B.r));g.save();g.translate(w/2+Math.cos(a)*90,h/2+Math.sin(a)*90);g.rotate(a);g.fillStyle='#ffd23d';g.beginPath();g.moveTo(22,0);g.lineTo(-10,-15);g.lineTo(-10,15);g.fill();g.restore()}
+if(beam>0){g.strokeStyle='#27e1ff';g.shadowColor='#27e1ff';g.shadowBlur=16;g.lineWidth=4;for(const x of[w*.2,w*.8]){g.beginPath();g.moveTo(x,h);g.lineTo(w/2,h/2);g.stroke()}g.shadowBlur=0}
+g.strokeStyle='#eef4ff';g.lineWidth=2;g.beginPath();g.arc(w/2,h/2,18,0,7);for(const[x,y]of[[1,0],[-1,0],[0,1],[0,-1]]){g.moveTo(w/2+x*10,h/2+y*10);g.lineTo(w/2+x*28,h/2+y*28)}g.stroke();
+if(flash>0){g.fillStyle='rgba(255,40,60,'+flash+')';g.fillRect(0,0,w,h)}}
+let last=performance.now();
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;time+=dt;if(running)update(dt);
+flash-=dt;beam-=dt;msgT-=dt;if(msgT<=0)$('msg').textContent='';for(const p of bits){p.life-=dt;p.v[2]-=6*dt;p.p=p.p.map((v,i)=>v+p.v[i]*dt)}bits=bits.filter(p=>p.life>0);render();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>

@@ -1,0 +1,13 @@
+plugins { id "com.android.application" version "8.5.2" }
+android {
+    namespace "ir.hamzah.laserbaz"
+    compileSdk 34
+    defaultConfig {
+        applicationId "ir.hamzah.laserbaz"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+}
+tasks.withType(JavaCompile) { options.encoding = "UTF-8" }
