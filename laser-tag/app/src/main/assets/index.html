@@ -19,7 +19,7 @@ button{font-family:inherit;font-weight:700;color:var(--paper);background:var(--g
 h1{margin:0;font-size:44px;color:var(--cyan)}#screen p{margin:0;max-width:420px;line-height:1.9;font-size:14px}
 #cam{padding:12px 30px;font-size:18px;background:var(--hot)}#nocam{padding:9px 24px;font-size:15px}
 #aim{position:absolute;right:28px;bottom:146px;width:80px;height:52px}#gun{position:absolute;left:20px;bottom:104px;width:96px;height:48px}
-#multi,#go{padding:10px 26px;font-size:16px;background:#1c7ed6}#lobby{display:flex;flex-direction:column;align-items:center;gap:10px}#colors{display:flex;gap:10px}#colors button{width:54px;height:54px;color:#000}#colors button[aria-pressed=true]{border:5px solid #fff}
+#multi,#go{padding:10px 26px;font-size:16px;background:#1c7ed6}#lobby{display:flex;flex-direction:column;align-items:center;gap:10px}#colors{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#kind{display:flex;gap:8px}#kind button{padding:8px 16px}#kind button[aria-pressed=true]{background:#1c7ed6;border-color:#fff}#colors button{width:54px;height:54px;color:#000}#colors button[aria-pressed=true]{border:5px solid #fff}
 </style>
 <video id="vid" playsinline muted autoplay></video>
 <canvas id="c"></canvas>
@@ -28,7 +28,7 @@ h1{margin:0;font-size:44px;color:var(--cyan)}#screen p{margin:0;max-width:420px;
 <div id="screen"><h1 id="title">لیزرباز</h1>
 <p id="desc">ربات‌های پرنده دورتان می‌چرخند. گوشی را بچرخانید، نشانه بگیرید و بزنید.</p>
 <button id="cam">تک‌نفره</button><button id="nocam">تک‌نفره بدون دوربین</button><button id="multi">چندنفره (با دوستان)</button>
-<div id="lobby" hidden><p>همه به یک وای‌فای یا هات‌اسپات وصل شوید. هر نفر یک رنگ جدا انتخاب کند و پارچه یا کاغذ همان رنگ را روی سینه بچسباند.</p><div id="colors"></div><p id="players"></p><button id="go">شروع مسابقه</button></div>
+<div id="lobby" hidden><p>همه به یک وای‌فای یا هات‌اسپات وصل شوید. هر نفر یک رنگ جدا انتخاب کند و پارچه یا کاغذ همان رنگ را روی سینه بچسباند.</p><div id="kind"><button id="ffa" aria-pressed="true">آزاد</button><button id="tm" aria-pressed="false">تیمی ۳ به ۳</button></div><p id="teamhint"></p><div id="colors"></div><p id="players"></p><button id="go">شروع مسابقه</button></div>
 <p>اگر چرخاندن گوشی کار نکرد، انگشت را روی صفحه بکشید.</p></div>
 </div>
 <script>
@@ -53,27 +53,35 @@ const GUNS=[{n:'کلت',mag:12,cd:.25,dmg:1,wide:1,rl:1.1,f:1400},{n:'رگبار
 let gun=0,zoom=1,shield=0,rapid=0,power=null,powerT=8;
 const POWERS={shield:['سپر','#27e1ff'],rapid:['رگبار بی‌پایان','#ffd23d'],heal:['جان','#4cff7a']};
 let mode='solo',myColor=0,others={},clock=0,kills=0,dead=0,seq=0,seen=new Set(),helloT=0;
-const ID=Math.random().toString(36).slice(2,8),COL=[{n:'قرمز',h:350,c:'#ff2b4f'},{n:'سبز',h:125,c:'#22d84a'},{n:'آبی',h:218,c:'#2f7bff'},{n:'زرد',h:55,c:'#ffd90a'}];
+const ID=Math.random().toString(36).slice(2,8),COL=[{n:'قرمز',h:350,c:'#ff2b4f'},{n:'سبز',h:125,c:'#22d84a'},{n:'آبی',h:218,c:'#2f7bff'},{n:'زرد',h:55,c:'#ffd90a'},{n:'بنفش',h:285,c:'#b347ff'},{n:'فیروزه‌ای',h:185,c:'#17d9d9'}],TEAM=[0,1,1,0,0,1],TNAME=['تیم گرم','تیم سرد'];
+let teams=false;const foe=c=>c!==myColor&&(!teams||TEAM[c]!==TEAM[myColor]);
 const send=m=>{m.id=ID;m.col=myColor;m.n=++seq;if(window.Net){Net.send(JSON.stringify(m));if(m.t!=='hi')Net.send(JSON.stringify(m))}};
 window.onNet=text=>{let m;try{m=JSON.parse(text)}catch(e){return}if(!m||m.id===ID||typeof m.id!=='string'||!COL[m.col])return;const key=m.id+':'+m.n;if(seen.has(key))return;seen.add(key);if(seen.size>500)seen.clear();
 others[m.id]={col:m.col,kills:Number(m.kills)||0,t:performance.now(),kills0:0,...(m.kills===undefined&&others[m.id]?{kills:others[m.id].kills}:{})};
-if(m.t==='start'&&!running&&mode==='multi')startMatch(false);
+if(m.t==='start'&&!running&&mode==='multi'){setTeams(!!m.teams);startMatch(false)}
 if(!running||mode!=='multi')return;
-if(m.t==='hit'&&m.to===myColor&&!dead){hp-=Math.min(30,Math.max(1,Number(m.d)||0));flash=.45;tone(120,40,.3,'sawtooth',.18);vib(120);if(hp<=0){hp=0;dead=5;send({t:'out',to:m.col,kills});say('خوردی! '+fa(5)+' ثانیه صبر کن',5)}hudUp()}
+if(m.t==='hit'&&m.to===myColor&&!dead&&foe(m.col)){hp-=Math.min(30,Math.max(1,Number(m.d)||0));flash=.45;tone(120,40,.3,'sawtooth',.18);vib(120);if(hp<=0){hp=0;dead=5;send({t:'out',to:m.col,kills});say('خوردی! '+fa(5)+' ثانیه صبر کن',5)}hudUp()}
 if(m.t==='out'&&m.to===myColor){kills++;say('زدیش!');tone(700,1400,.3,'triangle',.15);hello();hudUp()}};
 function vib(n){if(navigator.vibrate)try{navigator.vibrate(n)}catch(e){}}
 function hello(){send({t:'hi',kills})}
 function lobby(){const now=performance.now(),list=Object.values(others).filter(o=>now-o.t<4000);$('players').textContent=list.length?'متصل: '+list.map(o=>COL[o.col].n).join('، ')+(list.some(o=>o.col===myColor)?' ⚠ رنگ تکراری است':''):'هنوز کسی پیدا نشده…'}
 /* does the crosshair sit on a patch of this colour? */
 const probe=document.createElement('canvas');probe.width=probe.height=32;const pg=probe.getContext('2d',{willReadFrequently:true});
+let covered=false,coverT=0;
+/* in cover when the phone points well down, or the camera sees only a flat surface right in front */
+function checkCover(){let flat=false;const v=$('vid');if(useCam&&v.videoWidth){const m=Math.min(v.videoWidth,v.videoHeight)*.7;pg.drawImage(v,(v.videoWidth-m)/2,(v.videoHeight-m)/2,m,m,0,0,32,32);const d=pg.getImageData(0,0,32,32).data;let sum=0,sq=0;for(let i=0;i<d.length;i+=4){const l=(d[i]+d[i+1]+d[i+2])/3;sum+=l;sq+=l*l}const mean=sum/1024,dev=Math.sqrt(Math.max(0,sq/1024-mean*mean));flat=mean<35||dev<9}
+const down=view().f[2]<-.72;return down||flat}
 function colourAtCentre(){const v=$('vid');if(!useCam||!v.videoWidth)return{};const size=Math.min(v.videoWidth,v.videoHeight)*.09/zoom;pg.drawImage(v,(v.videoWidth-size)/2,(v.videoHeight-size)/2,size,size,0,0,32,32);
-const d=pg.getImageData(0,0,32,32).data,count=[0,0,0,0];for(let i=0;i<d.length;i+=4){const r=d[i]/255,gr=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,gr,b),mn=Math.min(r,gr,b),c=mx-mn;if(mx<.3||c/mx<.55)continue;
-let h=mx===r?((gr-b)/c+6)%6:mx===gr?(b-r)/c+2:(r-gr)/c+4;h*=60;COL.forEach((k,j)=>{const x=Math.abs(h-k.h);if(Math.min(x,360-x)<18)count[j]++})}return count}
+const d=pg.getImageData(0,0,32,32).data,count=[0,0,0,0,0,0];for(let i=0;i<d.length;i+=4){const r=d[i]/255,gr=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,gr,b),mn=Math.min(r,gr,b),c=mx-mn;if(mx<.3||c/mx<.55)continue;
+let h=mx===r?((gr-b)/c+6)%6:mx===gr?(b-r)/c+2:(r-gr)/c+4;h*=60;COL.forEach((k,j)=>{const x=Math.abs(h-k.h);if(Math.min(x,360-x)<16)count[j]++})}return count}
 async function openCam(){stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});$('vid').srcObject=stream;useCam=true;await $('vid').play().catch(()=>{})}
-async function startMatch(tell){if(running)return;try{if(!stream)await openCam()}catch(e){$('desc').textContent='برای چندنفره اجازهٔ دوربین لازم است.';return}if(running)return;if(tell)send({t:'start'});mode='multi';running=true;drones=[];bolts=[];bits=[];power=null;hp=100;kills=0;dead=0;clock=180;gun=0;ammo=GUNS[0].mag;reloading=0;shield=rapid=0;for(const o of Object.values(others))o.kills=0;$('screen').hidden=true;$('hud').hidden=false;say('مسابقه شروع شد!');hudUp()}
-function finishMatch(){running=false;holding=false;const list=[{col:myColor,kills,me:1},...Object.values(others)].sort((a,b)=>b.kills-a.kills);$('title').textContent=list[0].me?'برنده شدی! 🏆':'پایان مسابقه';$('desc').textContent=list.map((o,i)=>fa(i+1)+'. '+COL[o.col].n+(o.me?' (تو)':'')+': '+fa(o.kills)).join('  |  ');$('screen').hidden=false;$('hud').hidden=true;hello()}
+async function startMatch(tell){if(running)return;try{if(!stream)await openCam()}catch(e){$('desc').textContent='برای چندنفره اجازهٔ دوربین لازم است.';return}if(running)return;if(tell)send({t:'start',teams});mode='multi';running=true;drones=[];bolts=[];bits=[];power=null;hp=100;kills=0;dead=0;clock=180;gun=0;ammo=GUNS[0].mag;reloading=0;shield=rapid=0;for(const o of Object.values(others))o.kills=0;$('screen').hidden=true;$('hud').hidden=false;say('مسابقه شروع شد!');hudUp()}
+function finishMatch(){running=false;holding=false;const list=[{col:myColor,kills,me:1},...Object.values(others)].sort((a,b)=>b.kills-a.kills);const sum=t=>list.filter(o=>TEAM[o.col]===t).reduce((n,o)=>n+o.kills,0),a=sum(0),b=sum(1),mine=TEAM[myColor];
+$('title').textContent=teams?(a===b?'مساوی':(a>b?0:1)===mine?'تیم شما برد! 🏆':'تیم شما باخت'):list[0].me?'برنده شدی! 🏆':'پایان مسابقه';
+$('desc').textContent=(teams?TNAME[0]+' '+fa(a)+' — '+TNAME[1]+' '+fa(b)+'  •  ':'')+list.map((o,i)=>fa(i+1)+'. '+COL[o.col].n+(o.me?' (تو)':'')+': '+fa(o.kills)).join('  |  ');$('screen').hidden=false;$('hud').hidden=true;hello()}
 function say(t,s=1.4){$('msg').textContent=t;msgT=s}
-function nextWave(){wave++;const B=view(),h=Math.atan2(B.f[0],B.f[1]),boss=wave%4===0,n=boss?1:2+wave;for(let i=0;i<n;i++)drones.push({a:h+(i?rnd(-PI,PI):0),e:rnd(-.2,.45),d:rnd(6,11),va:rnd(.03,.08+wave*.02)*(Math.random()<.5?-1:1),ph:rnd(0,7),hp:boss?18+wave*2:wave>2&&i%4===3?3:1,boss,shoot:rnd(2.5,6)});say(boss?'غول آمد!':'موج '+fa(wave));hp=Math.min(100,hp+20)}
+function addTurrets(h){if(wave<2)return;const n=Math.min(3,wave-1);for(let i=0;i<n;i++)drones.push({a:h+rnd(-2.4,2.4),e:rnd(-.02,.3),d:rnd(4.5,6),va:0,ph:rnd(0,7),hp:2,wall:true,shoot:rnd(2,4)})}
+function nextWave(){wave++;const B=view(),h=Math.atan2(B.f[0],B.f[1]),boss=wave%4===0,n=boss?1:1+wave;addTurrets(h);for(let i=0;i<n;i++)drones.push({a:h+(i?rnd(-PI,PI):0),e:rnd(-.2,.45),d:rnd(6,11),va:rnd(.03,.08+wave*.02)*(Math.random()<.5?-1:1),ph:rnd(0,7),hp:boss?18+wave*2:wave>2&&i%4===3?3:1,boss,shoot:rnd(2.5,6)});say(boss?'غول آمد!':'موج '+fa(wave));hp=Math.min(100,hp+20)}
 function start(){mode='solo';gun=0;shield=rapid=0;power=null;powerT=8;running=true;drones=[];bolts=[];bits=[];hp=100;ammo=12;reloading=0;wave=0;score=0;$('screen').hidden=true;$('hud').hidden=false;nextWave();hudUp()}
 function end(){running=false;holding=false;$('title').textContent='تمام شد';let best=0;try{best=Number(localStorage.getItem('best'))||0;localStorage.setItem('best',Math.max(best,score))}catch(e){}$('desc').textContent='امتیاز: '+fa(score)+' · موج '+fa(wave)+' · رکورد: '+fa(Math.max(best,score));$('screen').hidden=false;$('hud').hidden=true;stopCam()}
 function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;useCam=false;$('vid').srcObject=null}
@@ -84,34 +92,39 @@ $('aim').addEventListener('pointerdown',e=>{e.preventDefault();zoom=zoom>1?1:1.8
 $('gun').addEventListener('pointerdown',e=>{e.preventDefault();gun=(gun+1)%GUNS.length;ammo=0;reloading=0;reload();say(GUNS[gun].n,.8)});
 COL.forEach((c,i)=>{const b=document.createElement('button');b.textContent=c.n;b.style.background=c.c;b.setAttribute('aria-pressed',i===0);b.onclick=()=>{myColor=i;[...$('colors').children].forEach((o,j)=>o.setAttribute('aria-pressed',i===j));hello();lobby()};$('colors').appendChild(b)});
 $('multi').onclick=async()=>{tone(440,880,.15,'triangle',.1);if(!window.Net){$('desc').textContent='چندنفره فقط در برنامهٔ اندروید کار می‌کند.';return}mode='multi';$('lobby').hidden=false;Net.start();try{await openCam()}catch(e){$('desc').textContent='برای چندنفره اجازهٔ دوربین لازم است.'}};
+function setTeams(on){teams=on;$('ffa').setAttribute('aria-pressed',!on);$('tm').setAttribute('aria-pressed',on);$('teamhint').textContent=on?'تیم گرم: قرمز، زرد، بنفش — تیم سرد: سبز، آبی، فیروزه‌ای':''}
+$('ffa').onclick=()=>setTeams(false);$('tm').onclick=()=>setTeams(true);
 $('go').onclick=()=>startMatch(true);
 $('nocam').onclick=()=>{tone(440,880,.15,'triangle',.1);stopCam();askMotion();start()};
 function reload(){if(!reloading&&ammo<GUNS[gun].mag){reloading=GUNS[gun].rl;tone(200,600,.25,'square',.06)}}
-function fire(){const G=GUNS[gun];if(!running||dead||cool>0||reloading)return;if(ammo<=0){reload();return}if(!rapid)ammo--;cool=rapid?.08:G.cd;beam=.1;kick=[.06,.04,.14][gun];tone(G.f,200,.14,'sawtooth',.08);
+function fire(){const G=GUNS[gun];if(!running||dead||covered||cool>0||reloading)return;if(ammo<=0){reload();return}if(!rapid)ammo--;cool=rapid?.08:G.cd;beam=.1;kick=[.06,.04,.14][gun];tone(G.f,200,.14,'sawtooth',.08);
 const B=view(),w=cv.width,h=cv.height;
-if(mode==='multi'){const seenC=colourAtCentre(),list=Object.values(others).filter(o=>o.col!==myColor);let t=null,n=28;for(const o of list)if(seenC[o.col]>n){n=seenC[o.col];t=o}if(t){send({t:'hit',to:t.col,d:[10,6,28][gun]});say('خورد!',.4);tone(500,900,.08,'square',.1);vib(30)}if(!ammo)reload();hudUp();return}
+if(mode==='multi'){const seenC=colourAtCentre(),list=Object.values(others).filter(o=>foe(o.col));let t=null,n=28;for(const o of list)if(seenC[o.col]>n){n=seenC[o.col];t=o}if(t){send({t:'hit',to:t.col,d:[10,6,28][gun]});say('خورد!',.4);tone(500,900,.08,'square',.1);vib(30)}if(!ammo)reload();hudUp();return}
 if(power){const s=project(pos(power),B,w,h);if(s&&Math.hypot(s[0]-w/2,s[1]-h/2)<s[2]*.5+20){const k=power.k;if(k==='shield')shield=10;else if(k==='rapid')rapid=7;else hp=Math.min(100,hp+40);say(POWERS[k][0]+'!');tone(600,1600,.35,'triangle',.15);power=null;hudUp();return}}
 let best=null,bz=1e9;for(const d of drones){const p=pos(d),s=project(p,B,w,h);if(!s)continue;if(Math.hypot(s[0]-w/2,s[1]-h/2)<s[2]*(d.boss?1.3:.62)*G.wide+w*.012&&d.d<bz){best=d;bz=d.d}}
 if(best){best.hp=Math.max(0,best.hp-G.dmg);const p=pos(best);for(let i=0;i<(best.hp?6:26);i++)bits.push({p:p.slice(),v:[rnd(-3,3),rnd(-3,3),rnd(-2,4)],life:rnd(.3,.8),c:i%2?'#27e1ff':'#ffd23d'});
 if(!best.hp){drones.splice(drones.indexOf(best),1);score+=(best.boss?100:10)*wave;tone(220,40,.35,'square',.14);if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}if(!drones.length)nextWave()}else tone(500,300,.08,'square',.1)}
 if(!ammo)reload();hudUp()}
-function hudUp(){if(mode==='multi'){$('info').textContent='وقت '+fa(Math.ceil(clock))+' · زده: '+fa(kills)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=hp+'%';return}$('info').textContent=(basis?'':'⚠ حسگر چرخش پیدا نشد · ')+'موج '+fa(wave)+' · امتیاز '+fa(score)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=Math.max(0,hp)+'%'}
+function hudUp(){if(mode==='multi'){$('info').textContent=(teams?TNAME[TEAM[myColor]]+' · ':'')+'وقت '+fa(Math.ceil(clock))+' · زده: '+fa(kills)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=hp+'%';return}$('info').textContent=(basis?'':'⚠ حسگر چرخش پیدا نشد · ')+'موج '+fa(wave)+' · امتیاز '+fa(score)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=Math.max(0,hp)+'%'}
 $('fire').addEventListener('pointerdown',e=>{e.preventDefault();holding=true;fire()});for(const t of['pointerup','pointercancel','pointerleave'])$('fire').addEventListener(t,()=>holding=false);
 $('reload').addEventListener('pointerdown',e=>{e.preventDefault();reload()});
 let drag=null;cv.addEventListener('pointerdown',e=>drag={id:e.pointerId,x:e.clientX,y:e.clientY});
 cv.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id){yaw-=(e.clientX-drag.x)*.005;pitch=Math.max(-1.2,Math.min(1.2,pitch+(e.clientY-drag.y)*.005));drag.x=e.clientX;drag.y=e.clientY}});
 for(const t of['pointerup','pointercancel'])cv.addEventListener(t,()=>drag=null);
 addEventListener('keydown',e=>{if(e.code==='Space'&&running){e.preventDefault();fire()}if(e.code==='KeyR')reload()});
-function update(dt){cool-=dt;if(holding)fire();if(reloading){reloading-=dt;if(reloading<=0){reloading=0;ammo=GUNS[gun].mag}}
+function update(dt){cool-=dt;if((coverT-=dt)<0){coverT=.15;covered=checkCover()}if(holding)fire();if(reloading){reloading-=dt;if(reloading<=0){reloading=0;ammo=GUNS[gun].mag}}
 if(mode==='multi'){clock-=dt;if(dead){dead=Math.max(0,dead-dt);if(!dead){hp=100;say('برگشتی!')}}if(clock<=0)finishMatch();else hudUp();return}
 shield=Math.max(0,shield-dt);rapid=Math.max(0,rapid-dt);if(power){power.life-=dt;if(power.life<0)power=null}else if((powerT-=dt)<0){powerT=rnd(9,15);const h=Math.atan2(view().f[0],view().f[1]);power={k:['shield','rapid','heal'][rnd(0,3)|0],a:h+rnd(-1.6,1.6),e:rnd(-.3,.3),d:6,life:9}}
-for(const d of drones){d.a+=d.va*dt;d.e+=Math.sin(time*2+d.ph)*.12*dt;d.d=Math.max(4,d.d-.12*dt);if((d.shoot-=dt)<0){d.shoot=d.boss?1.6:rnd(3,6)-Math.min(1.8,wave*.2);bolts.push({p:pos(d),life:1.6});tone(300,120,.2,'sine',.08)}}
+for(const d of drones){if(!d.wall){d.a+=d.va*dt;d.e+=Math.sin(time*2+d.ph)*.12*dt;d.d=Math.max(4,d.d-.12*dt)}if((d.shoot-=dt)<0){d.shoot=d.boss?2.2:rnd(3.5,6)-Math.min(1.5,wave*.15);bolts.push({p:pos(d),life:1.6});tone(300,120,.2,'sine',.08)}}
 /* enemy bolts fly at the player; shoot the drone first or they land */
-for(const b of bolts){b.life-=dt;const k=Math.max(0,1-dt/Math.max(b.life,dt));b.p=b.p.map(v=>v*k);if(b.life<=0){if(shield){tone(900,500,.15,'sine',.12);continue}hp-=8;flash=.4;tone(120,40,.3,'sawtooth',.18);if(navigator.vibrate)try{navigator.vibrate(120)}catch(e){}}}
+for(const b of bolts){b.life-=dt;const k=Math.max(0,1-dt/Math.max(b.life,dt));b.p=b.p.map(v=>v*k);if(b.life<=0){if(covered){tone(600,300,.1,'square',.08);say('سنگر! تیر نخورد',.7);continue}if(shield){tone(900,500,.15,'sine',.12);continue}hp-=8;flash=.4;tone(120,40,.3,'sawtooth',.18);if(navigator.vibrate)try{navigator.vibrate(120)}catch(e){}}}
 bolts=bolts.filter(b=>b.life>0);hudUp();if(hp<=0)end()}
 function drawDrone(s,d){const[x,y,k]=s,r=k*(d.boss?.95:.42),big=d.hp>1,col=big?'#ffb52e':'#ff3d7f';g.save();g.translate(x,y);
+if(d.wall){g.fillStyle='#1b2033';g.strokeStyle='#8c96b8';g.lineWidth=3;g.beginPath();for(let i=0;i<6;i++){const a=i/6*PI*2;g.lineTo(Math.cos(a)*r*1.5,Math.sin(a)*r*1.5)}g.closePath();g.fill();g.stroke()}
+/* a shot is coming: shrinking red ring */
+if(d.shoot<1){g.strokeStyle='#ff3030';g.lineWidth=3;g.beginPath();g.arc(0,0,r*(1.2+d.shoot*2),0,7);g.stroke()}
 g.shadowColor=col;g.shadowBlur=18;g.strokeStyle=col;g.lineWidth=Math.max(2,r*.08);
-for(const q of[-1,1]){g.beginPath();g.moveTo(q*r*.7,0);g.lineTo(q*r*1.45,-r*.35);g.stroke();g.beginPath();g.ellipse(q*r*1.45,-r*.45,r*.55*Math.abs(Math.cos(time*30))+r*.1,r*.07,0,0,7);g.stroke()}
+if(!d.wall)for(const q of[-1,1]){g.beginPath();g.moveTo(q*r*.7,0);g.lineTo(q*r*1.45,-r*.35);g.stroke();g.beginPath();g.ellipse(q*r*1.45,-r*.45,r*.55*Math.abs(Math.cos(time*30))+r*.1,r*.07,0,0,7);g.stroke()}
 const gr=g.createRadialGradient(-r*.3,-r*.4,r*.1,0,0,r);gr.addColorStop(0,'#c9d6f5');gr.addColorStop(.5,'#46557d');gr.addColorStop(1,'#10172e');g.fillStyle=gr;g.beginPath();g.ellipse(0,0,r,r*.72,0,0,7);g.fill();g.stroke();
 g.fillStyle=col;g.beginPath();g.arc(0,r*.05,r*.3,0,7);g.fill();g.shadowBlur=0;g.fillStyle='#fff';g.beginPath();g.arc(-r*.08,-r*.03,r*.09,0,7);g.fill();g.restore()}
 /* ---------- first-person blaster: shaded boxes in camera space ---------- */
@@ -143,6 +156,7 @@ for(let i=-20;i<=20;i+=2)for(const[a,b]of[[[i,-20],[i,20]],[[-20,i],[20,i]]]){le
 if($('hud').hidden)return;
 for(const d of drones.slice().sort((a,b)=>b.d-a.d)){const s=project(pos(d),B,w,h);if(s)drawDrone(s,d)}
 if(power){const s=project(pos(power),B,w,h);if(s){const[n,c]=POWERS[power.k],r=s[2]*.3;g.fillStyle=c;g.shadowColor=c;g.shadowBlur=24;g.beginPath();for(let i=0;i<6;i++){const a=i/6*PI*2+time;g.lineTo(s[0]+Math.cos(a)*r,s[1]+Math.sin(a)*r)}g.fill();g.shadowBlur=0;g.fillStyle='#fff';g.font='bold 15px sans-serif';g.textAlign='center';g.fillText(n,s[0],s[1]-r-8)}}
+if(covered){g.fillStyle='rgba(10,20,50,.45)';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.font='bold 24px sans-serif';g.textAlign='center';g.fillText('🛡 در سنگر',w/2,h*.2)}
 if(shield){g.strokeStyle='#27e1ff99';g.lineWidth=10;g.strokeRect(5,5,w-10,h-10)}
 for(const b of bolts){const s=project(b.p,B,w,h);if(s){g.fillStyle='#ff5a3d';g.shadowColor='#ff5a3d';g.shadowBlur=20;g.beginPath();g.arc(s[0],s[1],Math.min(60,s[2]*.12),0,7);g.fill();g.shadowBlur=0}}
 for(const p of bits){const s=project(p.p,B,w,h);if(s){g.fillStyle=p.c;g.fillRect(s[0],s[1],s[2]*.08+2,s[2]*.08+2)}}
