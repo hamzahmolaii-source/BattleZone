@@ -40,14 +40,14 @@ function onOri(e){if(e.alpha==null||e.beta==null)return;const d=PI/180,a=e.alpha
 const X=[cA*cG-sA*sB*sG,sA*cG+cA*sB*sG,-cB*sG],Y=[-sA*cB,cA*cB,sB],Z=[cA*sG+sA*sB*cG,sA*sG-cA*sB*cG,cB*cG];
 const s=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*d,cs=Math.cos(s),sn=Math.sin(s);
 basis={r:[0,1,2].map(i=>X[i]*cs+Y[i]*sn),u:[0,1,2].map(i=>Y[i]*cs-X[i]*sn),f:Z.map(v=>-v)};sensor=performance.now()}
-addEventListener('deviceorientation',onOri);
+window.setBasis=(r,u,f)=>{basis={r,u,f};sensor=performance.now()};
 function view(){if(basis&&performance.now()-sensor<1000)return basis;const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
 return{f:[sy*cp,cy*cp,sp],r:[cy,-sy,0],u:[-sy*sp,-cy*sp,cp]}}
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const pos=d=>[Math.sin(d.a)*Math.cos(d.e)*d.d,Math.cos(d.a)*Math.cos(d.e)*d.d,Math.sin(d.e)*d.d];
 function project(p,B,w,h){const z=dot(p,B.f);if(z<.3)return null;const k=Math.max(w,h)*.75;return[w/2+dot(p,B.r)/z*k,h/2-dot(p,B.u)/z*k,k/z]}
 function say(t,s=1.4){$('msg').textContent=t;msgT=s}
-function nextWave(){wave++;const B=view(),h=Math.atan2(B.f[0],B.f[1]),n=2+wave;for(let i=0;i<n;i++)drones.push({a:h+(i?rnd(-PI,PI):0),e:rnd(-.2,.45),d:rnd(6,11),va:rnd(.15,.35+wave*.05)*(Math.random()<.5?-1:1),ph:rnd(0,7),hp:wave>2&&i%4===3?3:1,shoot:rnd(2.5,6)});say('موج '+fa(wave));hp=Math.min(100,hp+20)}
+function nextWave(){wave++;const B=view(),h=Math.atan2(B.f[0],B.f[1]),n=2+wave;for(let i=0;i<n;i++)drones.push({a:h+(i?rnd(-PI,PI):0),e:rnd(-.2,.45),d:rnd(6,11),va:rnd(.03,.08+wave*.02)*(Math.random()<.5?-1:1),ph:rnd(0,7),hp:wave>2&&i%4===3?3:1,shoot:rnd(2.5,6)});say('موج '+fa(wave));hp=Math.min(100,hp+20)}
 function start(){running=true;drones=[];bolts=[];bits=[];hp=100;ammo=12;reloading=0;wave=0;score=0;$('screen').hidden=true;$('hud').hidden=false;nextWave();hudUp()}
 function end(){running=false;holding=false;$('title').textContent='تمام شد';$('desc').textContent='امتیاز: '+fa(score)+' · موج '+fa(wave);$('screen').hidden=false;$('hud').hidden=true;stopCam()}
 function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;useCam=false;$('vid').srcObject=null}
@@ -61,7 +61,7 @@ const B=view(),w=cv.width,h=cv.height;let best=null,bz=1e9;for(const d of drones
 if(best){best.hp--;const p=pos(best);for(let i=0;i<(best.hp?6:26);i++)bits.push({p:p.slice(),v:[rnd(-3,3),rnd(-3,3),rnd(-2,4)],life:rnd(.3,.8),c:i%2?'#27e1ff':'#ffd23d'});
 if(!best.hp){drones.splice(drones.indexOf(best),1);score+=10*wave;tone(220,40,.35,'square',.14);if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}if(!drones.length)nextWave()}else tone(500,300,.08,'square',.1)}
 if(!ammo)reload();hudUp()}
-function hudUp(){$('info').textContent='موج '+fa(wave)+' · امتیاز '+fa(score)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=Math.max(0,hp)+'%'}
+function hudUp(){$('info').textContent=(basis?'':'⚠ حسگر چرخش پیدا نشد · ')+'موج '+fa(wave)+' · امتیاز '+fa(score)+' · تیر '+(reloading?'…':fa(ammo));$('hp').style.width=Math.max(0,hp)+'%'}
 $('fire').addEventListener('pointerdown',e=>{e.preventDefault();holding=true;fire()});for(const t of['pointerup','pointercancel','pointerleave'])$('fire').addEventListener(t,()=>holding=false);
 $('reload').addEventListener('pointerdown',e=>{e.preventDefault();reload()});
 let drag=null;cv.addEventListener('pointerdown',e=>drag={id:e.pointerId,x:e.clientX,y:e.clientY});
