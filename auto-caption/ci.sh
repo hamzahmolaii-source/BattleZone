@@ -1,0 +1,16 @@
+# Emulator smoke test: transcribe a generated Persian video and burn the captions.
+set -x
+mkdir -p result
+adb install -r test.apk
+adb logcat -c
+adb shell am start -n ir.hamzah.zirnevis/.MainActivity
+for i in $(seq 1 90); do
+  sleep 4
+  adb logcat -d -s CAPTEST:* AndroidRuntime:E > result/log.txt
+  if grep -q READY result/log.txt && [ ! -f result/screen.png ]; then adb exec-out screencap -p > result/screen.png; fi
+  grep -qE "CAPTEST.*(DONE|ERROR)|FATAL EXCEPTION" result/log.txt && break
+done
+[ -f result/screen.png ] || adb exec-out screencap -p > result/screen.png
+adb exec-out run-as ir.hamzah.zirnevis cat files/out.mp4 > out.mp4
+ffmpeg -y -ss 1.5 -i out.mp4 -frames:v 1 result/frame.png || true
+ffprobe -v error -show_entries stream=codec_type,width,height,duration -of compact out.mp4 > result/probe.txt 2>&1 || true

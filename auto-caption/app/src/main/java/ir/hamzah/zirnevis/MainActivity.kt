@@ -1,0 +1,353 @@
+package ir.hamzah.zirnevis
+
+import android.app.Activity
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.io.File
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var painter: CaptionPainter
+    private lateinit var player: ExoPlayer
+    private lateinit var preview: View
+    private lateinit var list: LinearLayout
+    private lateinit var status: TextView
+    private lateinit var bar: ProgressBar
+    private lateinit var pick: Button
+    private lateinit var export: Button
+    private lateinit var srt: Button
+    private var source: Uri? = null
+    private var words: List<Word> = emptyList()
+    private var captions = mutableListOf<Caption>()
+    private var maxWords = 4
+    private var busy = false
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            preview.invalidate()
+            main.postDelayed(this, 80)
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun button(label: String, color: Int, action: () -> Unit) = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 16f
+        setTextColor(Color.WHITE)
+        background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat() }
+        setOnClickListener { action() }
+    }
+
+    private fun spinner(items: List<String>, initial: Int, changed: (Int) -> Unit) = Spinner(this).apply {
+        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+        setSelection(initial)
+        onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = changed(position)
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        painter = CaptionPainter(this)
+        val prefs = getSharedPreferences("style", MODE_PRIVATE)
+        painter.style = prefs.getInt("style", 0)
+        painter.size = prefs.getInt("size", 1)
+        painter.position = prefs.getInt("position", 0)
+        maxWords = prefs.getInt("words", 4)
+        player = ExoPlayer.Builder(this).build()
+        player.repeatMode = Player.REPEAT_MODE_ONE
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(Color.rgb(18, 18, 24))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            fitsSystemWindows = true
+        }
+        val video = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val playerView = PlayerView(this)
+        playerView.player = player
+        video.addView(playerView)
+        preview = object : View(this) {
+            override fun onDraw(canvas: Canvas) {
+                val size = player.videoSize
+                if (size.width == 0 || size.height == 0) return
+                val vw = size.width * size.pixelWidthHeightRatio
+                val scale = minOf(width / vw, height.toFloat() / size.height)
+                val w = vw * scale
+                val h = size.height * scale
+                val caption = Captions.at(captions, player.currentPosition / 1000f) ?: return
+                canvas.translate((width - w) / 2, (height - h) / 2)
+                painter.draw(canvas, caption.text, w, h)
+            }
+        }
+        video.addView(preview)
+        root.addView(video, LinearLayout.LayoutParams(-1, 0, 1.2f))
+
+        pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
+        root.addView(pick, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+
+        fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+        val options = LinearLayout(this)
+        options.addView(spinner(listOf("سفید", "زرد", "کادر"), painter.style) { painter.style = it; save("style", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        options.addView(spinner(listOf("ریز", "متوسط", "درشت"), painter.size) { painter.size = it; save("size", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        options.addView(spinner(listOf("پایین", "وسط", "بالا"), painter.position) { painter.position = it; save("position", it) }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        val counts = listOf(2, 4, 6, 9)
+        options.addView(spinner(counts.map { "$it کلمه" }, counts.indexOf(maxWords).coerceAtLeast(0)) {
+            if (counts[it] != maxWords) {
+                maxWords = counts[it]
+                save("words", maxWords)
+                if (words.isNotEmpty()) { captions = Captions.group(words, maxWords); showCaptions() }
+            }
+        }, LinearLayout.LayoutParams(0, dp(44), 1.2f))
+        root.addView(options)
+
+        status = TextView(this).apply {
+            text = "یک ویدیو با صدای فارسی انتخاب کنید"
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+        }
+        root.addView(status)
+        bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
+        root.addView(bar)
+
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this)
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val bottom = LinearLayout(this)
+        export = button("ذخیره ویدیو با زیرنویس", Color.rgb(22, 163, 74)) { exportVideo() }
+        srt = button("فایل SRT", Color.rgb(70, 70, 90)) { shareSrt() }
+        bottom.addView(export, LinearLayout.LayoutParams(0, dp(52), 2f))
+        bottom.addView(srt, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
+        root.addView(bottom)
+        setContentView(root)
+        ready()
+        main.post(ticker)
+
+        if (BuildConfig.CI_TEST) {
+            val file = File(cacheDir, "test.mp4")
+            assets.open("test.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
+            load(Uri.fromFile(file))
+        } else if (intent?.action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { load(it) }
+        }
+    }
+
+    private fun ready() {
+        pick.isEnabled = !busy
+        export.isEnabled = !busy && captions.isNotEmpty()
+        srt.isEnabled = !busy && captions.isNotEmpty()
+        for (b in listOf(pick, export, srt)) b.alpha = if (b.isEnabled) 1f else 0.4f
+    }
+
+    private fun working(value: Boolean) {
+        busy = value
+        bar.visibility = if (value) View.VISIBLE else View.GONE
+        bar.progress = 0
+        if (value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ready()
+    }
+
+    private fun choose() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE)
+        startActivityForResult(i, 1)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == 1 && resultCode == RESULT_OK) data?.data?.let { load(it) }
+    }
+
+    private fun load(uri: Uri) {
+        if (busy) return
+        source = uri
+        words = emptyList()
+        captions = mutableListOf()
+        list.removeAllViews()
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.pause()
+        working(true)
+        thread {
+            var transcriber: Transcriber? = null
+            try {
+                fun show(label: String, p: Int) = main.post { status.text = "$label $p٪"; bar.progress = p }
+                val audio = AudioDecoder.decode(this, uri) { show("خواندن صدا", it) }
+                main.post { status.text = "آماده‌سازی تشخیص گفتار…" }
+                val t = Transcriber(assets)
+                transcriber = t
+                val result = t.words(audio) { show("تشخیص گفتار", it) }
+                main.post {
+                    words = result
+                    captions = Captions.group(result, maxWords)
+                    working(false)
+                    showCaptions()
+                    status.text = if (captions.isEmpty()) "گفتاری پیدا نشد" else "متن‌ها را بررسی و در صورت نیاز اصلاح کنید"
+                    player.play()
+                    if (BuildConfig.CI_TEST) {
+                        Log.i("CAPTEST", "words=" + result.size)
+                        for (c in captions) Log.i("CAPTEST", "${c.start} ${c.end} ${c.text}")
+                        main.postDelayed({ Log.i("CAPTEST", "READY"); exportVideo() }, 8000)
+                    }
+                }
+            } catch (e: Throwable) {
+                Log.e("CAPTEST", "ERROR", e)
+                main.post { working(false); status.text = "خطا: " + e.message }
+            } finally {
+                transcriber?.release()
+            }
+        }
+    }
+
+    private fun showCaptions() {
+        list.removeAllViews()
+        for (c in captions) {
+            val row = LinearLayout(this)
+            row.gravity = Gravity.CENTER_VERTICAL
+            val time = TextView(this).apply {
+                val s = c.start.toInt()
+                text = String.format("%d:%02d ▶", s / 60, s % 60)
+                setTextColor(Color.rgb(160, 140, 255))
+                setPadding(dp(4), dp(10), dp(8), dp(10))
+                setOnClickListener { player.seekTo((c.start * 1000).toLong() + 20); player.play() }
+            }
+            val edit = EditText(this).apply {
+                setText(c.text)
+                setTextColor(Color.WHITE)
+                textSize = 16f
+                setOnFocusChangeListener { _, focus -> if (focus) { player.pause(); player.seekTo((c.start * 1000).toLong() + 20) } }
+                addTextChangedListener(object : TextWatcher {
+                    override fun afterTextChanged(s: Editable?) { c.text = s.toString() }
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, d: Int) {}
+                })
+            }
+            row.addView(time)
+            row.addView(edit, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            list.addView(row)
+        }
+        ready()
+    }
+
+    private fun exportVideo() {
+        val uri = source ?: return
+        player.pause()
+        working(true)
+        status.text = "ساخت ویدیو… برنامه را نبندید"
+        val name = "zirnevis_" + System.currentTimeMillis() + ".mp4"
+        val temp = File(cacheDir, name)
+        try {
+            Exporter(this, painter).start(uri, captions, temp, { bar.progress = it; status.text = "ساخت ویدیو $it٪" }) { error ->
+                if (error != null) {
+                    Log.e("CAPTEST", "ERROR", error)
+                    working(false)
+                    status.text = "ساخت ویدیو ناموفق بود: " + error.message
+                } else thread {
+                    try {
+                        if (BuildConfig.CI_TEST) temp.copyTo(File(filesDir, "out.mp4"), true)
+                        val saved = save(temp, name)
+                        main.post {
+                            working(false)
+                            status.text = "ذخیره شد (پوشه Movies/Zirnevis)"
+                            if (BuildConfig.CI_TEST) Log.i("CAPTEST", "DONE " + File(filesDir, "out.mp4").length())
+                            else share(saved, "video/mp4")
+                        }
+                    } catch (e: Exception) {
+                        Log.e("CAPTEST", "ERROR", e)
+                        main.post { working(false); status.text = "ذخیره نشد: " + e.message }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("CAPTEST", "ERROR", e)
+            working(false)
+            status.text = "خطا: " + e.message
+        }
+    }
+
+    private fun save(file: File, name: String): Uri {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Zirnevis")
+            }
+            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)!!
+            contentResolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            file.delete()
+            return uri
+        }
+        val target = File(getExternalFilesDir(null), name)
+        file.copyTo(target, true)
+        file.delete()
+        return FileProvider.getUriForFile(this, "$packageName.files", target)
+    }
+
+    private fun share(uri: Uri, type: String) {
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, "ارسال"))
+    }
+
+    private fun shareSrt() {
+        try {
+            val file = File(cacheDir, "zirnevis.srt")
+            file.writeText(Captions.srt(captions))
+            share(FileProvider.getUriForFile(this, "$packageName.files", file), "application/x-subrip")
+        } catch (e: Exception) {
+            Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        player.pause()
+    }
+
+    override fun onDestroy() {
+        main.removeCallbacks(ticker)
+        player.release()
+        super.onDestroy()
+    }
+}

@@ -1,0 +1,38 @@
+package ir.hamzah.zirnevis
+
+data class Word(val text: String, val start: Float, var end: Float)
+
+data class Caption(var start: Float, var end: Float, var text: String)
+
+object Captions {
+    fun group(words: List<Word>, maxWords: Int): MutableList<Caption> {
+        val result = mutableListOf<Caption>()
+        var line = mutableListOf<Word>()
+        fun flush() {
+            if (line.isNotEmpty()) {
+                result.add(Caption(line.first().start, line.last().end + 0.15f, line.joinToString(" ") { it.text }))
+                line = mutableListOf()
+            }
+        }
+        for (w in words) {
+            if (line.isNotEmpty() && (line.size >= maxWords || w.start - line.last().end > 0.6f || w.end - line.first().start > 4f)) flush()
+            line.add(w)
+        }
+        flush()
+        for (i in 0 until result.size - 1) result[i].end = minOf(result[i].end, result[i + 1].start)
+        return result
+    }
+
+    fun at(list: List<Caption>, seconds: Float): Caption? =
+        list.firstOrNull { seconds >= it.start && seconds < it.end && it.text.isNotBlank() }
+
+    fun srt(list: List<Caption>): String {
+        fun time(s: Float): String {
+            val ms = (s * 1000).toLong()
+            return String.format(java.util.Locale.US, "%02d:%02d:%02d,%03d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
+        }
+        return list.filter { it.text.isNotBlank() }.mapIndexed { i, c ->
+            "${i + 1}\n${time(c.start)} --> ${time(c.end)}\n${c.text.trim()}\n"
+        }.joinToString("\n")
+    }
+}
