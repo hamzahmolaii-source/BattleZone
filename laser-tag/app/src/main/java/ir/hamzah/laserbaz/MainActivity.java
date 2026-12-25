@@ -7,7 +7,9 @@ import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
+import android.net.wifi.WifiManager;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -15,13 +17,25 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity implements SensorEventListener {
     private SensorManager sensors;
     private Sensor rotation;
     private final float[] matrix = new float[9];
     private long lastSent;
+    private Lan lan;
     private WebView web;
     private PermissionRequest pending;
 
@@ -34,6 +48,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setDomStorageEnabled(true);
+        lan = new Lan();
+        web.addJavascriptInterface(lan, "Net");
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
@@ -53,6 +70,71 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         // an https base URL gives the page a secure context, which camera and motion sensors need
         web.loadDataWithBaseURL("https://laserbaz.invalid/", page(), "text/html", "utf-8", null);
+    }
+
+    /** UDP broadcast between phones on the same Wi-Fi or hotspot. */
+    private class Lan {
+        private static final int PORT = 47210;
+        private final ExecutorService sender = Executors.newSingleThreadExecutor();
+        private DatagramSocket socket;
+        private WifiManager.MulticastLock lock;
+
+        @JavascriptInterface
+        public synchronized void start() {
+            if (socket != null) return;
+            try {
+                lock = ((WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE))
+                        .createMulticastLock("laserbaz");
+                lock.acquire();
+                final DatagramSocket open = new DatagramSocket(null);
+                open.setReuseAddress(true);
+                open.setBroadcast(true);
+                open.bind(new InetSocketAddress(PORT));
+                socket = open;
+                new Thread(() -> {
+                    byte[] buf = new byte[1024];
+                    while (!open.isClosed()) {
+                        try {
+                            DatagramPacket p = new DatagramPacket(buf, buf.length);
+                            open.receive(p);
+                            String text = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8);
+                            runOnUiThread(() -> web.evaluateJavascript(
+                                    "window.onNet&&onNet(" + JSONObject.quote(text) + ")", null));
+                        } catch (Exception e) {
+                            break;
+                        }
+                    }
+                }).start();
+            } catch (Exception e) {
+                stop();
+            }
+        }
+
+        @JavascriptInterface
+        public void send(String text) {
+            final DatagramSocket open = socket;
+            if (open == null) return;
+            sender.execute(() -> {
+                try {
+                    byte[] data = text.getBytes(StandardCharsets.UTF_8);
+                    for (NetworkInterface net : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                        if (!net.isUp() || net.isLoopback()) continue;
+                        for (InterfaceAddress address : net.getInterfaceAddresses()) {
+                            InetAddress to = address.getBroadcast();
+                            if (to != null) open.send(new DatagramPacket(data, data.length, to, PORT));
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // a dropped packet is fine, state is repeated every second
+                }
+            });
+        }
+
+        synchronized void stop() {
+            if (socket != null) socket.close();
+            socket = null;
+            if (lock != null && lock.isHeld()) lock.release();
+        }
     }
 
     private String page() {
@@ -101,5 +183,5 @@ public class MainActivity extends Activity implements SensorEventListener {
         web.onResume();
         if (rotation != null) sensors.registerListener(this, rotation, SensorManager.SENSOR_DELAY_GAME);
     }
-    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); lan.stop(); }
 }
