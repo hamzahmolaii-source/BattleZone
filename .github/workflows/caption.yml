@@ -32,6 +32,7 @@ jobs:
           fi
           gh release download -R rastikerdar/vazirmatn -p 'vazirmatn-*.zip' -O /tmp/v.zip
           unzip -p /tmp/v.zip fonts/ttf/Vazirmatn-ExtraBold.ttf > src/main/assets/font.ttf
+          curl -fL --retry 3 https://github.com/google/fonts/raw/main/ofl/lalezar/Lalezar-Regular.ttf -o src/main/assets/lalezar.ttf
           ls -l src/main/assets src/main/assets/model libs
       - name: Make a Persian test video
         run: |

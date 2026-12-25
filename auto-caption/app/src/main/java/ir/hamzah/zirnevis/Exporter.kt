@@ -32,7 +32,7 @@ class Exporter(private val context: Context, private val painter: CaptionPainter
     private class Overlay(val captions: List<Caption>, val painter: CaptionPainter) : BitmapOverlay() {
         private var width = 2
         private var height = 2
-        private var shown: String? = null
+        private var shown: Any? = null
         private var bitmap: Bitmap? = null
 
         override fun configure(videoSize: Size) {
@@ -43,20 +43,22 @@ class Exporter(private val context: Context, private val painter: CaptionPainter
         }
 
         override fun getBitmap(presentationTimeUs: Long): Bitmap {
-            val text = Captions.at(captions, presentationTimeUs / 1_000_000f)?.text ?: ""
-            val current = bitmap
-            if (current != null && text == shown) return current
-            val b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            b.eraseColor(Color.TRANSPARENT)
-            if (text.isNotEmpty()) painter.draw(Canvas(b), text, width.toFloat(), height.toFloat())
-            shown = text
+            val time = presentationTimeUs / 1_000_000f
+            val caption = Captions.at(captions, time)
+            val key: Any = if (caption == null) "" else caption.text to (caption.start to painter.state(caption, time))
+            var b = bitmap
+            if (b != null && key == shown) return b
+            if (b == null) b = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            b!!.eraseColor(Color.TRANSPARENT)
+            if (caption != null) painter.draw(Canvas(b), caption, time, width.toFloat(), height.toFloat())
+            shown = key
             bitmap = b
             return b
         }
     }
 
     fun start(source: Uri, captions: List<Caption>, output: File, progress: (Int) -> Unit, done: (Exception?) -> Unit) {
-        val overlay = Overlay(captions.map { it.copy() }, painter)
+        val overlay = Overlay(captions.map { it.copy() }.filter { it.text.isNotBlank() }, painter)
         val video: List<Effect> = listOf(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))
         val item = EditedMediaItem.Builder(MediaItem.fromUri(source))
             .setEffects(Effects(emptyList(), video)).build()

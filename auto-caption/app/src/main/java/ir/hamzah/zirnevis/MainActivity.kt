@@ -4,6 +4,10 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Canvas
+import android.widget.HorizontalScrollView
+import android.graphics.RectF
+import android.graphics.Paint
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -51,12 +55,13 @@ class MainActivity : Activity() {
     private var words: List<Word> = emptyList()
     private var captions = mutableListOf<Caption>()
     private var maxWords = 4
+    private lateinit var styles: LinearLayout
     private var busy = false
 
     private val ticker = object : Runnable {
         override fun run() {
             preview.invalidate()
-            main.postDelayed(this, 80)
+            main.postDelayed(this, 40)
         }
     }
 
@@ -92,7 +97,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         painter = CaptionPainter(this)
         val prefs = getSharedPreferences("style", MODE_PRIVATE)
-        painter.style = prefs.getInt("style", 0)
+        painter.style = prefs.getInt("style2", 1).coerceIn(0, STYLES.size - 1)
+        painter.font = prefs.getInt("font", 0).coerceIn(0, 1)
         painter.size = prefs.getInt("size", 1)
         painter.position = prefs.getInt("position", 0)
         maxWords = prefs.getInt("words", 4)
@@ -121,9 +127,10 @@ class MainActivity : Activity() {
                 val scale = minOf(width / vw, height.toFloat() / size.height)
                 val w = vw * scale
                 val h = size.height * scale
-                val caption = Captions.at(captions, player.currentPosition / 1000f) ?: return
+                val time = player.currentPosition / 1000f
+                val caption = Captions.at(captions, time) ?: return
                 canvas.translate((width - w) / 2, (height - h) / 2)
-                painter.draw(canvas, caption.text, w, h)
+                painter.draw(canvas, caption, time, w, h)
             }
         }
         video.addView(preview)
@@ -133,9 +140,41 @@ class MainActivity : Activity() {
         root.addView(pick, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
 
         fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
+        styles = LinearLayout(this)
+        STYLES.forEachIndexed { i, s ->
+            val chip = object : View(this) {
+                override fun onDraw(canvas: Canvas) {
+                    val back = Paint(Paint.ANTI_ALIAS_FLAG)
+                    back.color = if (i == painter.style) Color.rgb(108, 77, 246) else Color.rgb(44, 44, 60)
+                    canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), dp(12).toFloat(), dp(12).toFloat(), back)
+                    back.color = Color.rgb(90, 100, 120)
+                    canvas.drawRoundRect(RectF(dp(3).toFloat(), dp(3).toFloat(), width - dp(3f), height - dp(3f)), dp(10).toFloat(), dp(10).toFloat(), back)
+                    val words = s.name.split(' ')
+                    val active = if (s.mode == Word2.COLOR || s.mode == Word2.BOX) words.size - 1 else -1
+                    painter.render(canvas, s, words, active, dp(17).toFloat(), width / 2f, height / 2f, width - dp(8), 1f)
+                }
+            }
+            chip.contentDescription = s.name
+            chip.setOnClickListener {
+                if (busy) return@setOnClickListener
+                painter.style = i
+                save("style2", i)
+                refreshStyles()
+                // show the chosen style on the video right away
+                if (!player.isPlaying) {
+                    val c = Captions.at(captions, player.currentPosition / 1000f) ?: captions.firstOrNull()
+                    if (c != null) { player.seekTo((c.start * 1000).toLong()); player.play() }
+                }
+            }
+            styles.addView(chip, LinearLayout.LayoutParams(dp(112), dp(56)).apply { marginEnd = dp(6) })
+        }
+        val strip = HorizontalScrollView(this)
+        strip.addView(styles)
+        root.addView(strip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+
         val options = LinearLayout(this)
         fun cell() = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
-        options.addView(choice("ظاهر", listOf("سفید", "زرد", "کادر"), painter.style) { painter.style = it; save("style", it) }, cell())
+        options.addView(choice("فونت", listOf("وزیر", "لاله‌زار"), painter.font) { painter.font = it; save("font", it); refreshStyles() }, cell())
         options.addView(choice("اندازه", listOf("ریز", "متوسط", "درشت"), painter.size) { painter.size = it; save("size", it) }, cell())
         options.addView(choice("جای متن", listOf("پایین", "وسط", "بالا"), painter.position) { painter.position = it; save("position", it) }, cell())
         val counts = listOf(2, 4, 6, 9)
@@ -171,6 +210,8 @@ class MainActivity : Activity() {
         main.post(ticker)
 
         if (BuildConfig.CI_TEST) {
+            painter.style = 2
+            styleSheet()
             val file = File(cacheDir, "test.mp4")
             assets.open("test.mp4").use { input -> file.outputStream().use { input.copyTo(it) } }
             load(Uri.fromFile(file))
@@ -178,6 +219,32 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             (intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { load(it) }
         }
+    }
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    private fun refreshStyles() {
+        for (i in 0 until styles.childCount) styles.getChildAt(i).invalidate()
+    }
+
+    /** CI only: one picture showing every style, to check the rendering by eye. */
+    private fun styleSheet() {
+        val sheet = Bitmap.createBitmap(1080, (STYLES.size + 1) / 2 * 200, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet)
+        canvas.drawColor(Color.rgb(90, 100, 120))
+        val chosen = painter.font
+        STYLES.forEachIndexed { i, s ->
+            val x = if (i % 2 == 0) 270f else 810f
+            val y = i / 2 * 200f
+            val words = listOf("سلام", "دوستان", "خوبی")
+            painter.font = if (i % 4 == 3) 1 else 0
+            val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 30f; textAlign = Paint.Align.CENTER }
+            canvas.drawText(s.name, x, y + 40f, label)
+            painter.render(canvas, s, if (s.mode == Word2.SINGLE) listOf(words[1]) else words,
+                if (s.mode == Word2.NONE || s.mode == Word2.SINGLE) -1 else 1, 62f, x, y + 120f, 520, 1f)
+        }
+        painter.font = chosen
+        File(filesDir, "styles.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun ready() {

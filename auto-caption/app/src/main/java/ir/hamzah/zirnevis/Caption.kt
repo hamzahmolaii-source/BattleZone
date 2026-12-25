@@ -2,7 +2,18 @@ package ir.hamzah.zirnevis
 
 data class Word(val text: String, val start: Float, var end: Float)
 
-data class Caption(var start: Float, var end: Float, var text: String)
+data class Caption(var start: Float, var end: Float, var text: String, val times: MutableList<Float> = mutableListOf()) {
+    fun words(): List<String> = text.split(' ', '\n').filter { it.isNotBlank() }
+
+    /** Start time of every word; estimated from word length once the text was edited. */
+    fun wordStarts(): List<Float> {
+        val list = words()
+        if (list.size == times.size) return times
+        val total = list.sumOf { it.length + 1 }.toFloat()
+        var t = start
+        return list.map { w -> t.also { t += (end - start) * (w.length + 1) / total } }
+    }
+}
 
 object Captions {
     fun group(words: List<Word>, maxWords: Int): MutableList<Caption> {
@@ -10,7 +21,8 @@ object Captions {
         var line = mutableListOf<Word>()
         fun flush() {
             if (line.isNotEmpty()) {
-                result.add(Caption(line.first().start, line.last().end + 0.15f, line.joinToString(" ") { it.text }))
+                result.add(Caption(line.first().start, line.last().end + 0.15f, line.joinToString(" ") { it.text },
+                    line.map { it.start }.toMutableList()))
                 line = mutableListOf()
             }
         }
@@ -27,6 +39,7 @@ object Captions {
             if (!c.text.contains(' ') && c.start - p.end < 0.3f) {
                 p.end = c.end
                 p.text += " " + c.text
+                p.times.addAll(c.times)
                 result.removeAt(i)
             } else i++
         }

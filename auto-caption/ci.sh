@@ -12,5 +12,6 @@ for i in $(seq 1 90); do
 done
 [ -f result/screen.png ] || adb exec-out screencap -p > result/screen.png
 adb exec-out run-as ir.hamzah.zirnevis cat files/out.mp4 > out.mp4
-ffmpeg -y -ss 1.5 -i out.mp4 -frames:v 1 result/frame.png || true
+ffmpeg -y -ss 1.2 -i out.mp4 -frames:v 1 result/frame.png || true
+adb exec-out run-as ir.hamzah.zirnevis cat files/styles.png > result/styles.png
 ffprobe -v error -show_entries stream=codec_type,width,height,duration -of compact out.mp4 > result/probe.txt 2>&1 || true
