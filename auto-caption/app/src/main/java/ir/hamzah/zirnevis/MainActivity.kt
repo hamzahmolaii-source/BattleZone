@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         root.addView(video, LinearLayout.LayoutParams(-1, 0, 1.2f))
 
         pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
-        val top = LinearLayout(this)
+        val top = LinearLayout(this).apply { isBaselineAligned = false }
         top.addView(pick, LinearLayout.LayoutParams(0, dp(56), 2f))
         val mode = choice("تشخیص گفتار", listOf("دقیق (کند)", "سریع"), if (accurate) 0 else 1) {
             accurate = it == 0
@@ -182,7 +182,7 @@ class MainActivity : Activity() {
         strip.addView(styles)
         root.addView(strip, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
-        val options = LinearLayout(this)
+        val options = LinearLayout(this).apply { isBaselineAligned = false }
         fun cell() = LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(3); marginEnd = dp(3) }
         options.addView(choice("فونت", listOf("وزیر", "لاله‌زار"), painter.font) { painter.font = it; save("font", it); refreshStyles() }, cell())
         options.addView(choice("اندازه", listOf("ریز", "متوسط", "درشت"), painter.size) { painter.size = it; save("size", it) }, cell())

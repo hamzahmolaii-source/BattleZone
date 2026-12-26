@@ -44,8 +44,8 @@ jobs:
       # keeps the same signing key between builds, so updates install over the old app
       - uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: zirnevis-debug-keystore-1
+          path: ~/signing
+          key: zirnevis-signing-2
       - name: Build test and release APKs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -54,6 +54,12 @@ jobs:
           ASSET=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/whisper-fa-1 --jq '.assets[]|select(.name=="whisper-fa-q5.bin")')
           MODEL="-PmodelSize=$(echo "$ASSET" | jq .size) -PmodelSha=$(echo "$ASSET" | jq -r .digest | cut -d: -f2)"
           echo $MODEL
+          if [ ! -f ~/signing/zirnevis.keystore ]; then
+            mkdir -p ~/signing
+            keytool -genkeypair -keystore ~/signing/zirnevis.keystore -storepass android -keypass android -alias zirnevis -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Zirnevis
+          fi
+          MODEL="$MODEL -Pkeystore=$HOME/signing/zirnevis.keystore"
+          keytool -list -keystore ~/signing/zirnevis.keystore -storepass android
           cp /tmp/test.mp4 app/src/main/assets/test.mp4
           gradle --no-daemon assembleDebug -PciTest=true $MODEL
           cp app/build/outputs/apk/debug/app-debug.apk ../test.apk

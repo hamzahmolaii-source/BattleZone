@@ -10,8 +10,8 @@ android {
         applicationId "ir.hamzah.zirnevis"
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName "3.0"
+        versionCode 5
+        versionName "3.1"
         buildConfigField "boolean", "CI_TEST", "${ciTest}"
         ndk { abiFilters.addAll(ciTest ? ["x86_64"] : ["arm64-v8a"]) }
         buildConfigField "String", "MODEL_URL", "\"https://github.com/hamzahmolaii-source/BattleZone/releases/download/whisper-fa-1/whisper-fa-q5.bin\""
@@ -22,6 +22,16 @@ android {
         }
     }
     buildFeatures { buildConfig true }
+    if (project.hasProperty("keystore")) {
+        signingConfigs {
+            debug {
+                storeFile file(project.property("keystore"))
+                storePassword "android"
+                keyAlias "zirnevis"
+                keyPassword "android"
+            }
+        }
+    }
     ndkVersion "27.0.12077973"
     externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
     packaging { jniLibs { useLegacyPackaging true; pickFirsts += ["**/libc++_shared.so"] } }
