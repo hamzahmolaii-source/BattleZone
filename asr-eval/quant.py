@@ -33,7 +33,7 @@ def norm(s):
 
 for q in ('q5_0', 'q8_0'):
     model = f'model-{q}.bin'
-    subprocess.run(['whisper.cpp/build/bin/whisper-quantize', 'model-f16.bin', model, q], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([(glob.glob('whisper.cpp/build/bin/*quantize*') or ['whisper.cpp/build/bin/quantize'])[0], 'model-f16.bin', model, q], check=True, stdout=subprocess.DEVNULL)
     size = os.path.getsize(model)
     for kind, items in sets.items():
         start = time.time()
