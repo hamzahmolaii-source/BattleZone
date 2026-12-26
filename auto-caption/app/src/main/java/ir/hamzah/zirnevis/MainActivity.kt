@@ -315,7 +315,14 @@ class MainActivity : Activity() {
 
     private fun prefs() = getSharedPreferences("style", MODE_PRIVATE)
 
-    private fun vocabularyText() = prefs().getString("vocab", null) ?: Vocab.DEFAULT
+    private fun vocabularyText(): String {
+        val saved = prefs().getString("vocab", null) ?: return Vocab.DEFAULT
+        if (prefs().getInt("vocabVersion", 1) >= 2) return saved
+        // add the sentences that came with this version to a list the user had already saved
+        val merged = Vocab.entries(saved + "\n" + Vocab.DEFAULT).joinToString("\n")
+        prefs().edit().putString("vocab", merged).putInt("vocabVersion", 2).apply()
+        return merged
+    }
 
     private fun vocabulary() {
         val edit = EditText(this).apply {
@@ -330,7 +337,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("کلمه‌های من")
             .setView(box)
-            .setPositiveButton("ذخیره") { _, _ -> prefs().edit().putString("vocab", edit.text.toString()).apply() }
+            .setPositiveButton("ذخیره") { _, _ -> prefs().edit().putString("vocab", edit.text.toString()).putInt("vocabVersion", 2).apply() }
             .setNegativeButton("بستن", null)
             .show()
     }
