@@ -1,0 +1,4 @@
+q5_0 clean: WER 8.5%  CER 2.5%  29.7s per 30s window (arm runner)  size 574MB
+q5_0 noisy: WER 14.2%  CER 4.7%  29.7s per 30s window (arm runner)  size 574MB
+q8_0 clean: WER 7.8%  CER 2.2%  18.4s per 30s window (arm runner)  size 874MB
+q8_0 noisy: WER 14.2%  CER 5.0%  18.4s per 30s window (arm runner)  size 874MB
