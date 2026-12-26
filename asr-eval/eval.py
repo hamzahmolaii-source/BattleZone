@@ -75,14 +75,14 @@ def guarded(f):
     try: f()
     except Exception: note(traceback.format_exc()[-1500:])
 
-def rizeh():
+def rizeh(dim=80):
     repo = 'Reza2kn/Shenava-Rizeh-v1.5-sherpa-onnx'
     f = {n: hf_hub_download(repo, n) for n in ('encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt')}
     rec = sherpa_onnx.OfflineRecognizer.from_transducer(encoder=f['encoder.int8.onnx'], decoder=f['decoder.int8.onnx'],
-        joiner=f['joiner.int8.onnx'], tokens=f['tokens.txt'], num_threads=4, model_type='nemo_transducer')
+        joiner=f['joiner.int8.onnx'], tokens=f['tokens.txt'], num_threads=4, model_type='nemo_transducer', feature_dim=dim)
     def run(a):
         st = rec.create_stream(); st.accept_waveform(16000, a); rec.decode_stream(st); return st.result.text
-    score('rizeh15', run, sum(os.path.getsize(x) for x in f.values()))
+    score(f'rizeh15-{dim}', run, sum(os.path.getsize(x) for x in f.values()))
 def whisper():
     import torch
     from transformers import pipeline
@@ -93,8 +93,4 @@ def taraneh():
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='areffarhadi/Taraneh-WMedium', torch_dtype=torch.float32)
     score('taraneh-medium', lambda a: p({'raw': a, 'sampling_rate': 16000}, return_timestamps=True, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1530000000)
-def push():
-    subprocess.run('cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm partial && git push -qf https://x-access-token:%s@github.com/%s asr-eval-result' % (os.environ['GH_TOKEN'], os.environ['GITHUB_REPOSITORY']), shell=True)
-for model in (rizeh, whisper, taraneh):
-    guarded(model)
-    push()
+{'rizeh80': lambda: rizeh(80), 'rizeh128': lambda: rizeh(128), 'whisper': whisper, 'taraneh': taraneh}[sys.argv[1]]()

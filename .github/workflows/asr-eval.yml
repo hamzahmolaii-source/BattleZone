@@ -14,13 +14,10 @@ jobs:
       - run: |
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q sherpa-onnx onnx onnxruntime soundfile jiwer huggingface_hub transformers
-      - run: python asr-eval/eval.py
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-      - if: always()
         run: |
-          cd result
-          rm -rf .git && git init -q -b asr-eval-result
-          git config user.name ci && git config user.email ci@users.noreply.github.com
-          git add . && git commit -qm "eval ${{ github.run_number }}"
-          git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} asr-eval-result
+          for m in whisper rizeh80 rizeh128 taraneh; do
+            timeout 2400 python asr-eval/eval.py $m > $m.log 2>&1 || { echo "$m failed $?" >> result/report.txt; tail -c 1500 $m.log >> result/report.txt; }
+            (cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm $m && git push -qf https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY asr-eval-result) || true
+          done
