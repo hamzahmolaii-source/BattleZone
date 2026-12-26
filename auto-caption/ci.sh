@@ -4,7 +4,7 @@ mkdir -p result
 adb install -r test.apk
 adb logcat -c
 adb shell am start -n ir.hamzah.zirnevis/.MainActivity
-for i in $(seq 1 90); do
+for i in $(seq 1 400); do
   sleep 4
   adb logcat -d -s CAPTEST:* AndroidRuntime:E > result/log.txt
   if grep -q READY result/log.txt && [ ! -f result/screen.png ]; then adb exec-out screencap -p > result/screen.png; fi

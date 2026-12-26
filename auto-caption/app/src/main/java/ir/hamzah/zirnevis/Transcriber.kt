@@ -30,6 +30,27 @@ class Transcriber(assets: AssetManager) {
         return result
     }
 
+    /** Speech pieces joined into blocks of up to 28 seconds, the window of the accurate model. */
+    fun blocks(audio: FloatArray): List<Pair<Int, Int>> {
+        val result = mutableListOf<Pair<Int, Int>>()
+        for ((from, to) in segments(audio)) {
+            val last = result.lastOrNull()
+            if (last != null && to - last.first <= 28 * AudioDecoder.RATE && from - last.second < 2 * AudioDecoder.RATE) {
+                result[result.size - 1] = last.first to to
+            } else result.add(from to to)
+        }
+        return result
+    }
+
+    /** Timed words of one block, recognised pause by pause. */
+    fun timed(audio: FloatArray, block: Pair<Int, Int>): List<Word> {
+        val piece = audio.copyOfRange(block.first, block.second)
+        val offset = block.first.toFloat() / AudioDecoder.RATE
+        return segments(piece).ifEmpty { listOf(0 to piece.size) }.flatMap { (from, to) ->
+            recognize(piece.copyOfRange(from, to), offset + from.toFloat() / AudioDecoder.RATE)
+        }
+    }
+
     private fun recognize(samples: FloatArray, offset: Float): List<Word> {
         val stream = recognizer.createStream()
         try {

@@ -1,6 +1,7 @@
 package ir.hamzah.zirnevis
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Canvas
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
     private var words: List<Word> = emptyList()
     private var captions = mutableListOf<Caption>()
     private var maxWords = 4
+    private var accurate = true
     private lateinit var styles: LinearLayout
     private var busy = false
 
@@ -102,6 +104,7 @@ class MainActivity : Activity() {
         painter.size = prefs.getInt("size", 1)
         painter.position = prefs.getInt("position", 0)
         maxWords = prefs.getInt("words", 4)
+        accurate = prefs.getBoolean("accurate", true)
         player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ONE
 
@@ -137,7 +140,14 @@ class MainActivity : Activity() {
         root.addView(video, LinearLayout.LayoutParams(-1, 0, 1.2f))
 
         pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
-        root.addView(pick, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        val top = LinearLayout(this)
+        top.addView(pick, LinearLayout.LayoutParams(0, dp(56), 2f))
+        val mode = choice("تشخیص گفتار", listOf("دقیق (کند)", "سریع"), if (accurate) 0 else 1) {
+            accurate = it == 0
+            prefs.edit().putBoolean("accurate", accurate).apply()
+        }
+        top.addView(mode, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
+        root.addView(top, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
         styles = LinearLayout(this)
@@ -275,6 +285,17 @@ class MainActivity : Activity() {
 
     private fun load(uri: Uri) {
         if (busy) return
+        if (accurate && !ModelStore.ready(this) && !BuildConfig.CI_TEST) {
+            AlertDialog.Builder(this)
+                .setTitle("مدل دقیق")
+                .setMessage("برای تشخیص دقیق، یک بار باید حدود ${ModelStore.megabytes} مگابایت دانلود شود. اگر قطع شد از همان‌جا ادامه می‌دهد. اکنون دانلود شود؟")
+                .setPositiveButton("دانلود") { _, _ -> process(uri, true) }
+                .setNegativeButton("فعلاً حالت سریع") { _, _ -> process(uri, false) }
+                .show()
+        } else process(uri, accurate)
+    }
+
+    private fun process(uri: Uri, best: Boolean) {
         source = uri
         words = emptyList()
         captions = mutableListOf()
@@ -284,14 +305,18 @@ class MainActivity : Activity() {
         player.pause()
         working(true)
         thread {
-            var transcriber: Transcriber? = null
             try {
                 fun show(label: String, p: Int) = main.post { status.text = "$label $p٪"; bar.progress = p }
+                if (best && !ModelStore.ready(this)) {
+                    ModelStore.download(this) { p, text -> main.post { status.text = text; bar.progress = p } }
+                    Log.i("CAPTEST", "model downloaded " + ModelStore.file(this).length())
+                }
                 val audio = AudioDecoder.decode(this, uri) { show("خواندن صدا", it) }
-                main.post { status.text = "آماده‌سازی تشخیص گفتار…" }
-                val t = Transcriber(assets)
-                transcriber = t
-                val result = t.words(audio) { show("تشخیص گفتار", it) }
+                val result = if (best) accurateWords(audio) else {
+                    main.post { status.text = "آماده‌سازی تشخیص گفتار…" }
+                    val t = Transcriber(assets)
+                    try { t.words(audio) { show("تشخیص گفتار", it) } } finally { t.release() }
+                }
                 main.post {
                     words = result
                     captions = Captions.group(result, maxWords)
@@ -308,9 +333,46 @@ class MainActivity : Activity() {
             } catch (e: Throwable) {
                 Log.e("CAPTEST", "ERROR", e)
                 main.post { working(false); status.text = "خطا: " + e.message }
-            } finally {
-                transcriber?.release()
             }
+        }
+    }
+
+    /** Text from the Persian Whisper model, word times from the fast model. */
+    private fun accurateWords(audio: FloatArray): List<Word> {
+        main.post { status.text = "زمان‌بندی کلمه‌ها…" }
+        val fast = Transcriber(assets)
+        val blocks: List<Pair<Int, Int>>
+        val timed: List<List<Word>>
+        try {
+            blocks = fast.blocks(audio)
+            timed = blocks.mapIndexed { i, b ->
+                main.post { bar.progress = (i + 1) * 100 / blocks.size }
+                fast.timed(audio, b)
+            }
+        } finally {
+            fast.release()
+        }
+        main.post { status.text = "آماده‌سازی مدل دقیق…"; bar.progress = 0 }
+        val handle = Whisper.load(ModelStore.file(this).path, applicationInfo.nativeLibraryDir)
+        if (handle == 0L) throw IllegalStateException("مدل باز نشد؛ شاید حافظه گوشی کم است. حالت سریع را امتحان کنید")
+        try {
+            val result = mutableListOf<Word>()
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+            blocks.forEachIndexed { i, b ->
+                // blocks where the fast model heard nothing are music or noise
+                if (timed[i].isEmpty()) return@forEachIndexed
+                main.post { status.text = "تشخیص دقیق: بخش ${i + 1} از ${blocks.size}. برنامه را باز نگه دارید"; bar.progress = i * 100 / blocks.size }
+                val began = System.currentTimeMillis()
+                val bytes = Whisper.transcribe(handle, audio.copyOfRange(b.first, b.second), threads)
+                    ?: throw IllegalStateException("تشخیص گفتار ناموفق بود")
+                val text = String(bytes, Charsets.UTF_8)
+                Log.i("CAPTEST", "block ${i + 1} took ${(System.currentTimeMillis() - began) / 1000}s: $text")
+                result.addAll(Align.words(text.split(' ', '\n').filter { it.isNotBlank() }, timed[i],
+                    b.first.toFloat() / AudioDecoder.RATE, b.second.toFloat() / AudioDecoder.RATE))
+            }
+            return result
+        } finally {
+            Whisper.free(handle)
         }
     }
 
