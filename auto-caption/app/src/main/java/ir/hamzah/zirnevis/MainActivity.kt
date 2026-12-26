@@ -1,9 +1,11 @@
 package ir.hamzah.zirnevis
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.widget.HorizontalScrollView
 import android.graphics.RectF
@@ -45,6 +47,7 @@ import kotlin.concurrent.thread
 private const val ONLINE = 0
 private const val FAST = 1
 private const val OFFLINE = 2
+private const val GOOGLE = 3
 
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -64,6 +67,7 @@ class MainActivity : Activity() {
     private var engine = ONLINE
     private lateinit var styles: LinearLayout
     private var busy = false
+    private var waiting: Uri? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -109,7 +113,9 @@ class MainActivity : Activity() {
         painter.size = prefs.getInt("size", 1)
         painter.position = prefs.getInt("position", 0)
         maxWords = prefs.getInt("words", 4)
-        engine = prefs.getInt("engine", ONLINE).coerceIn(ONLINE, if (android.os.Process.is64Bit()) OFFLINE else FAST)
+        val free = GoogleSpeech.available(this)
+        engine = prefs.getInt("engine2", if (free && !BuildConfig.CI_TEST) GOOGLE else ONLINE)
+        if ((engine == GOOGLE && !free) || (engine == OFFLINE && !android.os.Process.is64Bit())) engine = FAST
         player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ONE
 
@@ -147,11 +153,14 @@ class MainActivity : Activity() {
         pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
         val top = LinearLayout(this).apply { isBaselineAligned = false }
         top.addView(pick, LinearLayout.LayoutParams(0, dp(56), 2f))
-        val engines = mutableListOf("آنلاین (دقیق)", "سریع (آفلاین)")
-        if (android.os.Process.is64Bit()) engines.add("آفلاین دقیق (خیلی کند)")
-        val mode = choice("تشخیص گفتار", engines, engine) {
-            engine = it
-            prefs.edit().putInt("engine", engine).apply()
+        val engines = mutableListOf<Pair<Int, String>>()
+        if (GoogleSpeech.available(this)) engines.add(GOOGLE to "گوگل (رایگان)")
+        engines.add(ONLINE to "آنلاین (کلیددار)")
+        engines.add(FAST to "سریع (آفلاین)")
+        if (android.os.Process.is64Bit()) engines.add(OFFLINE to "آفلاین دقیق (خیلی کند)")
+        val mode = choice("تشخیص گفتار", engines.map { it.second }, engines.indexOfFirst { it.first == engine }.coerceAtLeast(0)) {
+            engine = engines[it].first
+            prefs.edit().putInt("engine2", engine).apply()
             if (engine == ONLINE && Online(prefs).key.isEmpty()) settings(null)
         }
         top.addView(mode, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
@@ -348,7 +357,17 @@ class MainActivity : Activity() {
                 .setPositiveButton("دانلود") { _, _ -> process(uri, OFFLINE) }
                 .setNegativeButton("فعلاً حالت سریع") { _, _ -> process(uri, FAST) }
                 .show()
+        } else if (engine == GOOGLE && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            waiting = uri
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
         } else process(uri, engine)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        val uri = waiting ?: return
+        waiting = null
+        if (requestCode == 2 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) process(uri, GOOGLE)
+        else Toast.makeText(this, "بدون این اجازه، تشخیص گوگل کار نمی‌کند", Toast.LENGTH_LONG).show()
     }
 
     private fun process(uri: Uri, way: Int) {
@@ -423,16 +442,20 @@ class MainActivity : Activity() {
                 if (timed[i].isEmpty()) return@forEachIndexed
                 val where = "بخش ${i + 1} از ${blocks.size}"
                 main.post {
-                    status.text = if (way == ONLINE) "تشخیص آنلاین: $where" else "تشخیص دقیق: $where. برنامه را باز نگه دارید"
+                    status.text = if (way == GOOGLE) "تشخیص گوگل: $where. ساکت بمانید" else if (way == ONLINE) "تشخیص آنلاین: $where" else "تشخیص دقیق: $where. برنامه را باز نگه دارید"
                     bar.progress = i * 100 / blocks.size
                 }
                 val piece = audio.copyOfRange(b.first, b.second)
                 val began = System.currentTimeMillis()
-                val text = if (way == ONLINE) online.transcribe(piece) else String(
+                val text = if (way == GOOGLE && android.os.Build.VERSION.SDK_INT >= 33) {
+                    GoogleSpeech(this).transcribe(piece)
+                } else if (way == ONLINE) online.transcribe(piece) else String(
                     Whisper.transcribe(handle, piece, threads) ?: throw IllegalStateException("تشخیص گفتار ناموفق بود"),
                     Charsets.UTF_8)
                 Log.i("CAPTEST", "block ${i + 1} took ${(System.currentTimeMillis() - began) / 1000}s: $text")
-                result.addAll(Align.words(text.split(' ', '\n').filter { it.isNotBlank() }, timed[i],
+                // keep the fast model's words if the service heard nothing in this part
+                if (text.isBlank()) result.addAll(timed[i])
+                else result.addAll(Align.words(text.split(' ', '\n').filter { it.isNotBlank() }, timed[i],
                     b.first.toFloat() / AudioDecoder.RATE, b.second.toFloat() / AudioDecoder.RATE))
             }
             return result
