@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private lateinit var styles: LinearLayout
     private var busy = false
     private var waiting: Uri? = null
+    private var google: GoogleSpeech? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -455,7 +456,7 @@ class MainActivity : Activity() {
                 val piece = audio.copyOfRange(b.first, b.second)
                 val began = System.currentTimeMillis()
                 val text = if (way == GOOGLE && android.os.Build.VERSION.SDK_INT >= 33) {
-                    GoogleSpeech(this).transcribe(piece)
+                    (google ?: GoogleSpeech(this).also { google = it }).transcribe(piece)
                 } else if (way == ONLINE) online.transcribe(piece) else String(
                     Whisper.transcribe(handle, piece, threads) ?: throw IllegalStateException("تشخیص گفتار ناموفق بود"),
                     Charsets.UTF_8)

@@ -29,19 +29,60 @@ import kotlin.concurrent.thread
 class GoogleSpeech(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
-    /** Google's own service if it is installed, whatever the phone uses by default. */
-    private fun google(): ComponentName? {
-        val services = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
-        val wanted = listOf("com.google.android.googlequicksearchbox", "com.google.android.tts")
-        for (name in wanted) {
-            val s = services.firstOrNull { it.serviceInfo.packageName == name } ?: continue
-            return ComponentName(s.serviceInfo.packageName, s.serviceInfo.name)
+    /** One way of asking: which service, which language tag, long session or a single answer. */
+    private data class Way(val name: String, val service: ComponentName?, val language: String, val segmented: Boolean)
+
+    private class Answer(val text: String, val error: Int, val finished: Boolean)
+
+    /** Every speech service on the phone, Google's first, then the phone's default. */
+    private fun ways(): List<Way> {
+        val found = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+        val order = listOf("com.google.android.googlequicksearchbox", "com.google.android.tts", "com.google.android.as")
+        val services = listOf<Pair<String, ComponentName?>>() +
+            found.sortedBy { c -> order.indexOf(c.packageName).let { if (it < 0) order.size else it } }
+                .map { it.packageName.substringAfterLast('.') to it } +
+            ("default" to null)
+        return services.flatMap { (name, c) ->
+            listOf(Way(name, c, "fa-IR", true), Way(name, c, "fa-IR", false), Way(name, c, "fa", false))
         }
-        return null
     }
 
     /** Must be called from a background thread. */
     fun transcribe(samples: FloatArray): String {
+        working?.let { return result(listen(samples, it)) }
+        val codes = LinkedHashMap<String, MutableList<Int>>()
+        for (way in ways()) {
+            val answer = listen(samples, way)
+            Log.i("CAPTEST", "google ${way.name} ${way.language} ${way.segmented}: ${answer.error} ${answer.text}")
+            if (answer.text.isNotEmpty()) {
+                working = way
+                return answer.text
+            }
+            codes.getOrPut(way.name) { mutableListOf() }.add(if (answer.finished) answer.error else -2)
+            // nothing was said, or there is no connection: another way will not help
+            if (answer.error == SpeechRecognizer.ERROR_NETWORK || answer.error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                answer.error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) return result(answer)
+        }
+        val report = codes.entries.joinToString(" | ") { it.key + " " + it.value.joinToString(",") }
+        throw IllegalStateException("هیچ سرویس گوگلِ این گوشی صدای ویدیو را به فارسی نپذیرفت.\n$report")
+    }
+
+    private fun result(answer: Answer): String {
+        val error = answer.error
+        if (answer.text.isNotEmpty()) return answer.text
+        if (!answer.finished) throw IllegalStateException("سرویس گوگل جواب نداد. اینترنت را بررسی کنید")
+        return when (error) {
+            0, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                throw IllegalStateException("به برنامه «گوگل» اجازه میکروفون بدهید و دوباره امتحان کنید")
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER ->
+                throw IllegalStateException("به گوگل وصل نشد (کد $error). اینترنت یا فیلترشکن را بررسی کنید")
+            else -> throw IllegalStateException("تشخیص گوگل ناموفق بود (کد $error)")
+        }
+    }
+
+    private fun listen(samples: FloatArray, way: Way): Answer {
         val pipe = ParcelFileDescriptor.createPipe()
         val done = CountDownLatch(1)
         val parts = mutableListOf<String>()
@@ -72,18 +113,17 @@ class GoogleSpeech(private val context: Context) {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, way.language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, AudioDecoder.RATE)
-            .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        if (way.segmented) intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
 
         main.post {
             try {
-                val component = google()
-                val r = if (component != null) SpeechRecognizer.createSpeechRecognizer(context, component)
+                val r = if (way.service != null) SpeechRecognizer.createSpeechRecognizer(context, way.service)
                     else SpeechRecognizer.createSpeechRecognizer(context)
                 recognizer = r
                 r.setRecognitionListener(listener)
@@ -112,21 +152,12 @@ class GoogleSpeech(private val context: Context) {
         writer.interrupt()
 
         if (parts.isEmpty() && partial.isNotEmpty()) parts.add(partial)
-        if (parts.isEmpty()) {
-            when {
-                !finished -> throw IllegalStateException("سرویس گوگل جواب نداد. اینترنت را بررسی کنید")
-                error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> return ""
-                error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    throw IllegalStateException("به برنامه «گوگل» اجازه میکروفون بدهید و دوباره امتحان کنید")
-                error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                    throw IllegalStateException("سرویس تشخیص این گوشی فارسی را برای ویدیو قبول نمی‌کند (کد $error)")
-                error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || error == SpeechRecognizer.ERROR_SERVER ->
-                    throw IllegalStateException("به گوگل وصل نشد (کد $error). اینترنت یا فیلترشکن را بررسی کنید")
-                error != 0 -> throw IllegalStateException("تشخیص گوگل ناموفق بود (کد $error)")
-            }
-        }
-        return parts.joinToString(" ")
+        // give the service a moment to let go before it is asked again
+        Thread.sleep(300)
+        return Answer(parts.joinToString(" "), error, finished)
     }
+
+    private var working: Way? = null
 
     companion object {
         fun available(context: Context) = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isRecognitionAvailable(context)
