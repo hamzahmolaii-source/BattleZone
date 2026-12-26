@@ -1,0 +1,12 @@
+Performing Streamed Install
+Success
+Starting: Intent { cmp=ir.hamzah.zirnevis.man/ir.hamzah.zirnevis.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: ir.hamzah.zirnevis.man/ir.hamzah.zirnevis.MainActivity
+TotalTime: 4021
+WaitTime: 4031
+Complete
+--------- beginning of kernel
+--------- beginning of main
+--------- beginning of system
