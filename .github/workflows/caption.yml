@@ -64,14 +64,15 @@ jobs:
           gradle --no-daemon assembleDebug -PciTest=true $MODEL
           cp app/build/outputs/apk/debug/app-debug.apk ../test.apk
           rm app/src/main/assets/test.mp4
-          gradle --no-daemon assembleDebug $MODEL
+          gradle --no-daemon clean assembleDebug $MODEL
           cp app/build/outputs/apk/debug/app-debug.apk ../Zirnevis.apk
           unzip -l ../Zirnevis.apk | grep "lib/"
           mv app/src/main/assets/model /tmp/model-full
-          gradle --no-daemon assembleDebug -Plite=true $MODEL
+          gradle --no-daemon clean assembleDebug -Plite=true $MODEL
           cp app/build/outputs/apk/debug/app-debug.apk ../ZirnevisLite.apk
           mv /tmp/model-full app/src/main/assets/model
-          ls -l ../ZirnevisLite.apk
+          ls -l ../ZirnevisLite.apk ../Zirnevis.apk
+          python3 -c "import zipfile,os,sys; [sys.exit(f'{p}: {os.path.getsize(p)-sum(i.compress_size for i in zipfile.ZipFile(p).infolist())} unused bytes') for p in ('../ZirnevisLite.apk','../Zirnevis.apk') if os.path.getsize(p)-sum(i.compress_size for i in zipfile.ZipFile(p).infolist()) > 3000000]"
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/apksigner verify --verbose ../ZirnevisLite.apk
       - name: Release
         env:
