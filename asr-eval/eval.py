@@ -75,14 +75,24 @@ def guarded(f):
     try: f()
     except Exception: note(traceback.format_exc()[-1500:])
 
-guarded(lambda: nemo('Reza2kn/Shenava-Koochik-v1.0-sherpa-onnx', 'koochik10', [('app-now', False, False), ('int8pc', True, True)]))
-guarded(lambda: nemo('Reza2kn/Shenava-Rizeh-v1.5-sherpa-onnx', 'rizeh15', [('int8pc', True, True)]))
-def v15():
-    files = list_repo_files('cyberali32112/Shenava-Koochik-v1.5'); note('koochik15 files:', files)
-guarded(v15)
+def rizeh():
+    repo = 'Reza2kn/Shenava-Rizeh-v1.5-sherpa-onnx'
+    f = {n: hf_hub_download(repo, n) for n in ('encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt')}
+    rec = sherpa_onnx.OfflineRecognizer.from_transducer(encoder=f['encoder.int8.onnx'], decoder=f['decoder.int8.onnx'],
+        joiner=f['joiner.int8.onnx'], tokens=f['tokens.txt'], num_threads=4, model_type='nemo_transducer')
+    def run(a):
+        st = rec.create_stream(); st.accept_waveform(16000, a); rec.decode_stream(st); return st.result.text
+    score('rizeh15', run, sum(os.path.getsize(x) for x in f.values()))
 def whisper():
     import torch
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='givia/whisper-large-v3-turbo-persian', torch_dtype=torch.float32)
     score('whisper-turbo-fa', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1620000000)
 guarded(whisper)
+def taraneh():
+    import torch
+    from transformers import pipeline
+    p = pipeline('automatic-speech-recognition', model='areffarhadi/Taraneh-WMedium', torch_dtype=torch.float32)
+    score('taraneh-medium', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1530000000)
+guarded(taraneh)
+guarded(rizeh)
