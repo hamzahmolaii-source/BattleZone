@@ -1,6 +1,12 @@
 # Emulator smoke test: transcribe a generated Persian video and burn the captions.
 set -x
 mkdir -p result
+adb install ZirnevisLite.apk > result/lite.txt 2>&1
+adb shell am start -W -n ir.hamzah.zirnevis/.MainActivity >> result/lite.txt 2>&1
+sleep 6
+adb exec-out screencap -p > result/lite.png
+adb logcat -d -s AndroidRuntime:E >> result/lite.txt
+adb uninstall ir.hamzah.zirnevis
 adb install -r test.apk
 adb logcat -c
 python3 auto-caption/mock.py > result/mock.txt 2>&1 &

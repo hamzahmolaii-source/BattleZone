@@ -116,6 +116,7 @@ class MainActivity : Activity() {
         val free = GoogleSpeech.available(this)
         engine = prefs.getInt("engine2", if (free && !BuildConfig.CI_TEST) GOOGLE else ONLINE)
         if ((engine == GOOGLE && !free) || (engine == OFFLINE && !android.os.Process.is64Bit())) engine = FAST
+        if (BuildConfig.LITE && engine != GOOGLE && engine != ONLINE) engine = if (free) GOOGLE else ONLINE
         player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ONE
 
@@ -156,8 +157,8 @@ class MainActivity : Activity() {
         val engines = mutableListOf<Pair<Int, String>>()
         if (GoogleSpeech.available(this)) engines.add(GOOGLE to "گوگل (رایگان)")
         engines.add(ONLINE to "آنلاین (کلیددار)")
-        engines.add(FAST to "سریع (آفلاین)")
-        if (android.os.Process.is64Bit()) engines.add(OFFLINE to "آفلاین دقیق (خیلی کند)")
+        if (!BuildConfig.LITE) engines.add(FAST to "سریع (آفلاین)")
+        if (!BuildConfig.LITE && android.os.Process.is64Bit()) engines.add(OFFLINE to "آفلاین دقیق (خیلی کند)")
         val mode = choice("تشخیص گفتار", engines.map { it.second }, engines.indexOfFirst { it.first == engine }.coerceAtLeast(0)) {
             engine = engines[it].first
             prefs.edit().putInt("engine2", engine).apply()
@@ -415,17 +416,23 @@ class MainActivity : Activity() {
     /** Text from the online service or the Persian Whisper model, word times from the fast model. */
     private fun accurateWords(audio: FloatArray, way: Int): List<Word> {
         main.post { status.text = "زمان‌بندی کلمه‌ها…" }
-        val fast = Transcriber(assets)
         val blocks: List<Pair<Int, Int>>
         val timed: List<List<Word>>
-        try {
-            blocks = fast.blocks(audio)
-            timed = blocks.mapIndexed { i, b ->
-                main.post { bar.progress = (i + 1) * 100 / blocks.size }
-                fast.timed(audio, b)
+        if (BuildConfig.LITE) {
+            // no offline model: short blocks keep the estimated word times close
+            blocks = Speech.blocks(audio, 8)
+            timed = blocks.map { emptyList<Word>() }
+        } else {
+            val fast = Transcriber(assets)
+            try {
+                blocks = Speech.blocks(audio, 28)
+                timed = blocks.mapIndexed { i, b ->
+                    main.post { bar.progress = (i + 1) * 100 / blocks.size }
+                    fast.timed(audio, b)
+                }
+            } finally {
+                fast.release()
             }
-        } finally {
-            fast.release()
         }
         var handle = 0L
         val online = Online(prefs())
@@ -439,7 +446,7 @@ class MainActivity : Activity() {
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
             blocks.forEachIndexed { i, b ->
                 // blocks where the fast model heard nothing are music or noise
-                if (timed[i].isEmpty()) return@forEachIndexed
+                if (!BuildConfig.LITE && timed[i].isEmpty()) return@forEachIndexed
                 val where = "بخش ${i + 1} از ${blocks.size}"
                 main.post {
                     status.text = if (way == GOOGLE) "تشخیص گوگل: $where. ساکت بمانید" else if (way == ONLINE) "تشخیص آنلاین: $where" else "تشخیص دقیق: $where. برنامه را باز نگه دارید"
@@ -454,9 +461,12 @@ class MainActivity : Activity() {
                     Charsets.UTF_8)
                 Log.i("CAPTEST", "block ${i + 1} took ${(System.currentTimeMillis() - began) / 1000}s: $text")
                 // keep the fast model's words if the service heard nothing in this part
-                if (text.isBlank()) result.addAll(timed[i])
-                else result.addAll(Align.words(text.split(' ', '\n').filter { it.isNotBlank() }, timed[i],
-                    b.first.toFloat() / AudioDecoder.RATE, b.second.toFloat() / AudioDecoder.RATE))
+                val spoken = text.split(' ', '\n').filter { it.isNotBlank() }
+                val from = b.first.toFloat() / AudioDecoder.RATE
+                val to = b.second.toFloat() / AudioDecoder.RATE
+                if (spoken.isEmpty()) result.addAll(timed[i])
+                else if (BuildConfig.LITE) result.addAll(Speech.spread(spoken, from, to))
+                else result.addAll(Align.words(spoken, timed[i], from, to))
             }
             return result
         } finally {

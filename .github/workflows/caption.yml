@@ -67,11 +67,17 @@ jobs:
           gradle --no-daemon assembleDebug $MODEL
           cp app/build/outputs/apk/debug/app-debug.apk ../Zirnevis.apk
           unzip -l ../Zirnevis.apk | grep "lib/"
+          mv app/src/main/assets/model /tmp/model-full
+          gradle --no-daemon assembleDebug -Plite=true $MODEL
+          cp app/build/outputs/apk/debug/app-debug.apk ../ZirnevisLite.apk
+          mv /tmp/model-full app/src/main/assets/model
+          ls -l ../ZirnevisLite.apk
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/apksigner verify --verbose ../ZirnevisLite.apk
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create caption-${{ github.run_number }} Zirnevis.apk --target ${{ github.sha }} --latest=false --title "Zirnevis ${{ github.run_number }}" --notes "Persian auto captions. Speech models: givia whisper-large-v3-turbo-persian (CC-BY-4.0), Shenava Koochik (Apache-2.0); whisper.cpp (MIT), sherpa-onnx (Apache-2.0), Vazirmatn (OFL)."
+          gh release create caption-${{ github.run_number }} ZirnevisLite.apk Zirnevis.apk --target ${{ github.sha }} --latest=false --title "Zirnevis ${{ github.run_number }}" --notes "Persian auto captions. Speech models: givia whisper-large-v3-turbo-persian (CC-BY-4.0), Shenava Koochik (Apache-2.0); whisper.cpp (MIT), sherpa-onnx (Apache-2.0), Vazirmatn (OFL)."
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

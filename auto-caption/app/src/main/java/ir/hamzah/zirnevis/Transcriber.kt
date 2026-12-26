@@ -21,7 +21,7 @@ class Transcriber(assets: AssetManager) {
 
     fun words(audio: FloatArray, progress: (Int) -> Unit): List<Word> {
         val result = mutableListOf<Word>()
-        val parts = segments(audio)
+        val parts = Speech.split(audio)
         parts.forEachIndexed { index, (from, to) ->
             result.addAll(recognize(audio.copyOfRange(from, to), from.toFloat() / AudioDecoder.RATE))
             progress((index + 1) * 100 / parts.size)
@@ -30,23 +30,11 @@ class Transcriber(assets: AssetManager) {
         return result
     }
 
-    /** Speech pieces joined into blocks of up to 28 seconds, the window of the accurate model. */
-    fun blocks(audio: FloatArray): List<Pair<Int, Int>> {
-        val result = mutableListOf<Pair<Int, Int>>()
-        for ((from, to) in segments(audio)) {
-            val last = result.lastOrNull()
-            if (last != null && to - last.first <= 28 * AudioDecoder.RATE && from - last.second < 2 * AudioDecoder.RATE) {
-                result[result.size - 1] = last.first to to
-            } else result.add(from to to)
-        }
-        return result
-    }
-
     /** Timed words of one block, recognised pause by pause. */
     fun timed(audio: FloatArray, block: Pair<Int, Int>): List<Word> {
         val piece = audio.copyOfRange(block.first, block.second)
         val offset = block.first.toFloat() / AudioDecoder.RATE
-        return segments(piece).ifEmpty { listOf(0 to piece.size) }.flatMap { (from, to) ->
+        return Speech.split(piece).ifEmpty { listOf(0 to piece.size) }.flatMap { (from, to) ->
             recognize(piece.copyOfRange(from, to), offset + from.toFloat() / AudioDecoder.RATE)
         }
     }
@@ -92,40 +80,6 @@ class Transcriber(assets: AssetManager) {
         } finally {
             stream.release()
         }
-    }
-
-    /** Splits the audio at pauses into pieces of at most 15 seconds. */
-    private fun segments(audio: FloatArray): List<Pair<Int, Int>> {
-        val frame = AudioDecoder.RATE * 30 / 1000
-        val n = audio.size / frame
-        if (n == 0) return emptyList()
-        val level = FloatArray(n) { i ->
-            var s = 0f
-            for (j in i * frame until (i + 1) * frame) s += audio[j] * audio[j]
-            kotlin.math.sqrt(s / frame)
-        }
-        val sorted = level.sortedArray()
-        val threshold = minOf(maxOf(sorted[n / 10] * 3f, 0.004f), sorted[n * 95 / 100] * 0.4f)
-        val spans = mutableListOf<IntArray>()
-        for (i in 0 until n) {
-            if (level[i] <= threshold) continue
-            val last = spans.lastOrNull()
-            if (last != null && i - last[1] <= 12) last[1] = i + 1 else spans.add(intArrayOf(i, i + 1))
-        }
-        val result = mutableListOf<Pair<Int, Int>>()
-        for (span in spans) {
-            if (span[1] - span[0] < 6) continue
-            var from = maxOf(0, span[0] - 6)
-            val to = minOf(n, span[1] + 8)
-            while (to - from > 500) {
-                var cut = from + 270
-                for (i in from + 270 until from + 500) if (level[i] < level[cut]) cut = i
-                result.add(from * frame to cut * frame)
-                from = cut
-            }
-            result.add(from * frame to to * frame)
-        }
-        return result
     }
 
     fun release() = recognizer.release()

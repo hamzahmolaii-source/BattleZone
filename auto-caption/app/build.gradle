@@ -3,6 +3,8 @@ plugins {
     id "org.jetbrains.kotlin.android"
 }
 def ciTest = project.hasProperty("ciTest")
+// small build without the offline speech engines
+def lite = project.hasProperty("lite")
 android {
     namespace "ir.hamzah.zirnevis"
     compileSdk 35
@@ -10,11 +12,12 @@ android {
         applicationId "ir.hamzah.zirnevis"
         minSdk 26
         targetSdk 34
-        versionCode 8
-        versionName "5.0"
+        versionCode 9
+        versionName "5.1"
         buildConfigField "boolean", "CI_TEST", "${ciTest}"
         // plain http only in the test build, which talks to a fake service on the test machine
         manifestPlaceholders = [cleartext: "${ciTest}"]
+        buildConfigField "boolean", "LITE", "${lite}"
         ndk { abiFilters.addAll(ciTest ? ["x86_64"] : ["arm64-v8a", "armeabi-v7a"]) }
         buildConfigField "String", "MODEL_URL", "\"https://github.com/hamzahmolaii-source/BattleZone/releases/download/whisper-fa-1/whisper-fa-q5.bin\""
         buildConfigField "long", "MODEL_SIZE", (project.findProperty("modelSize") ?: "0") + "L"
@@ -39,7 +42,8 @@ android {
         }
     }
     ndkVersion "27.0.12077973"
-    externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
+    if (!lite) externalNativeBuild { cmake { path "src/main/cpp/CMakeLists.txt"; version "3.22.1" } }
+    if (lite) packaging { jniLibs { excludes += ["**/*.so"] } }
     packaging { jniLibs { useLegacyPackaging true; pickFirsts += ["**/libc++_shared.so"] } }
     androidResources { noCompress "onnx" }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
