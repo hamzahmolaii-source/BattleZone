@@ -169,7 +169,12 @@ class MainActivity : Activity() {
         root.addView(top, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         val keys = button("کلید سرویس آنلاین", Color.rgb(44, 44, 60)) { if (!busy) settings(null) }
         keys.textSize = 13f
-        root.addView(keys, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        val mine = button("کلمه‌های من", Color.rgb(44, 44, 60)) { if (!busy) vocabulary() }
+        mine.textSize = 13f
+        val extra = LinearLayout(this).apply { isBaselineAligned = false }
+        extra.addView(mine, LinearLayout.LayoutParams(0, dp(40), 1f))
+        extra.addView(keys, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(8) })
+        root.addView(extra, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
         styles = LinearLayout(this)
@@ -242,6 +247,9 @@ class MainActivity : Activity() {
         main.post(ticker)
 
         if (BuildConfig.CI_TEST) {
+            val known = Vocab.entries(Vocab.DEFAULT)
+            for (t in listOf("برای دریافت قیمت و رنگبندی سفیت کامنت کنید", "لوییویتون و جردن شیکاگوو", "این کتونی خیلی خوشگله امسال", "برای دریافت غیمت مشکی کامنت کن"))
+                Log.i("CAPTEST", "vocab: $t => " + Vocab.fix(t.split(' '), known).joinToString(" "))
             painter.style = 2
             styleSheet()
             val file = File(cacheDir, "test.mp4")
@@ -306,6 +314,26 @@ class MainActivity : Activity() {
     }
 
     private fun prefs() = getSharedPreferences("style", MODE_PRIVATE)
+
+    private fun vocabularyText() = prefs().getString("vocab", null) ?: Vocab.DEFAULT
+
+    private fun vocabulary() {
+        val edit = EditText(this).apply {
+            setText(vocabularyText())
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            gravity = Gravity.TOP or Gravity.START
+            setLines(12)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        box.addView(TextView(this).apply { text = "هر کلمه یا جمله در یک خط. برای اثر کردن، ویدیو را دوباره انتخاب کنید." })
+        box.addView(edit)
+        AlertDialog.Builder(this)
+            .setTitle("کلمه‌های من")
+            .setView(box)
+            .setPositiveButton("ذخیره") { _, _ -> prefs().edit().putString("vocab", edit.text.toString()).apply() }
+            .setNegativeButton("بستن", null)
+            .show()
+    }
 
     /** Asks for the service key; [then] runs after it is saved. */
     private fun settings(then: (() -> Unit)?) {
@@ -436,6 +464,7 @@ class MainActivity : Activity() {
             }
         }
         var handle = 0L
+        val vocab = Vocab.entries(vocabularyText())
         val online = Online(prefs())
         if (way == OFFLINE) {
             main.post { status.text = "آماده‌سازی مدل دقیق…"; bar.progress = 0 }
@@ -456,13 +485,13 @@ class MainActivity : Activity() {
                 val piece = audio.copyOfRange(b.first, b.second)
                 val began = System.currentTimeMillis()
                 val text = if (way == GOOGLE && android.os.Build.VERSION.SDK_INT >= 33) {
-                    (google ?: GoogleSpeech(this).also { google = it }).transcribe(piece)
+                    (google ?: GoogleSpeech(this).also { google = it }).also { it.hints = vocab }.transcribe(piece)
                 } else if (way == ONLINE) online.transcribe(piece) else String(
                     Whisper.transcribe(handle, piece, threads) ?: throw IllegalStateException("تشخیص گفتار ناموفق بود"),
                     Charsets.UTF_8)
                 Log.i("CAPTEST", "block ${i + 1} took ${(System.currentTimeMillis() - began) / 1000}s: $text")
                 // keep the fast model's words if the service heard nothing in this part
-                val spoken = text.split(' ', '\n').filter { it.isNotBlank() }
+                val spoken = Vocab.fix(text.split(' ', '\n').filter { it.isNotBlank() }, vocab)
                 val from = b.first.toFloat() / AudioDecoder.RATE
                 val to = b.second.toFloat() / AudioDecoder.RATE
                 if (spoken.isEmpty()) result.addAll(timed[i])

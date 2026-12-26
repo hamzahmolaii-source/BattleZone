@@ -27,6 +27,9 @@ import kotlin.concurrent.thread
  */
 @RequiresApi(33)
 class GoogleSpeech(private val context: Context) {
+    /** Words the speaker often says. */
+    var hints: List<String> = emptyList()
+
     private val main = Handler(Looper.getMainLooper())
 
     /** One way of asking: which service, which language tag, long session or a single answer. */
@@ -116,7 +119,9 @@ class GoogleSpeech(private val context: Context) {
         var error = 0
         var recognizer: SpeechRecognizer? = null
 
-        fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim() ?: ""
+        // of the guesses of the service, the one with most of the speaker's words
+        fun best(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+            ?.maxByOrNull { Vocab.score(it, hints) }?.trim() ?: ""
         fun add(b: Bundle?) {
             val text = best(b)
             if (text.isNotEmpty()) parts.add(text)
@@ -141,6 +146,8 @@ class GoogleSpeech(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, way.language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints.take(200)))
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)

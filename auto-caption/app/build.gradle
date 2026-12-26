@@ -12,11 +12,13 @@ android {
         applicationId "ir.hamzah.zirnevis"
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName "5.4"
+        versionCode 13
+        versionName "6.0"
         buildConfigField "boolean", "CI_TEST", "${ciTest}"
         // plain http only in the test build, which talks to a fake service on the test machine
-        manifestPlaceholders = [cleartext: "${ciTest}"]
+        manifestPlaceholders = [cleartext: "${ciTest}", label: lite ? "زیرنویس من" : "زیرنویس خودکار"]
+        // the small build is its own app, so it sits beside the earlier one instead of replacing it
+        if (lite) applicationIdSuffix ".man"
         buildConfigField "boolean", "LITE", "${lite}"
         ndk { abiFilters.addAll(ciTest ? ["x86_64"] : ["arm64-v8a", "armeabi-v7a"]) }
         buildConfigField "String", "MODEL_URL", "\"https://github.com/hamzahmolaii-source/BattleZone/releases/download/whisper-fa-1/whisper-fa-q5.bin\""
