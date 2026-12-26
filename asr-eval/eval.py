@@ -2,7 +2,7 @@ import io, json, os, re, subprocess, sys, tarfile, time, urllib.request, traceba
 import numpy as np, soundfile as sf, sherpa_onnx, jiwer
 from huggingface_hub import hf_hub_download, list_repo_files
 
-N = 60
+N = 25
 os.makedirs('result', exist_ok=True)
 def note(*a):
     print(*a, flush=True)
@@ -88,11 +88,13 @@ def whisper():
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='givia/whisper-large-v3-turbo-persian', torch_dtype=torch.float32)
     score('whisper-turbo-fa', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1620000000)
-guarded(whisper)
 def taraneh():
     import torch
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='areffarhadi/Taraneh-WMedium', torch_dtype=torch.float32)
     score('taraneh-medium', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1530000000)
-guarded(taraneh)
-guarded(rizeh)
+def push():
+    subprocess.run('cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm partial && git push -qf https://x-access-token:%s@github.com/%s asr-eval-result' % (os.environ['GH_TOKEN'], os.environ['GITHUB_REPOSITORY']), shell=True)
+for model in (rizeh, whisper, taraneh):
+    guarded(model)
+    push()
