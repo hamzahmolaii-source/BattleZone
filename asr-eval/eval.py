@@ -87,12 +87,12 @@ def whisper():
     import torch
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='givia/whisper-large-v3-turbo-persian', torch_dtype=torch.float32)
-    score('whisper-turbo-fa', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1620000000)
+    score('whisper-turbo-fa', lambda a: p({'raw': a, 'sampling_rate': 16000}, return_timestamps=True, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1620000000)
 def taraneh():
     import torch
     from transformers import pipeline
     p = pipeline('automatic-speech-recognition', model='areffarhadi/Taraneh-WMedium', torch_dtype=torch.float32)
-    score('taraneh-medium', lambda a: p({'raw': a, 'sampling_rate': 16000}, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1530000000)
+    score('taraneh-medium', lambda a: p({'raw': a, 'sampling_rate': 16000}, return_timestamps=True, generate_kwargs={'language': 'persian', 'task': 'transcribe'})['text'], 1530000000)
 def push():
     subprocess.run('cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm partial && git push -qf https://x-access-token:%s@github.com/%s asr-eval-result' % (os.environ['GH_TOKEN'], os.environ['GITHUB_REPOSITORY']), shell=True)
 for model in (rizeh, whisper, taraneh):
