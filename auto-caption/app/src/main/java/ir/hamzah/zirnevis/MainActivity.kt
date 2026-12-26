@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         painter.size = prefs.getInt("size", 1)
         painter.position = prefs.getInt("position", 0)
         maxWords = prefs.getInt("words", 4)
-        accurate = prefs.getBoolean("accurate", true)
+        accurate = prefs.getBoolean("accurate", true) && android.os.Process.is64Bit()
         player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ONE
 
@@ -142,7 +142,12 @@ class MainActivity : Activity() {
         pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
         val top = LinearLayout(this).apply { isBaselineAligned = false }
         top.addView(pick, LinearLayout.LayoutParams(0, dp(56), 2f))
-        val mode = choice("تشخیص گفتار", listOf("دقیق (کند)", "سریع"), if (accurate) 0 else 1) {
+        val engines = if (android.os.Process.is64Bit()) listOf("دقیق (کند)", "سریع") else listOf("سریع")
+        val mode = choice("تشخیص گفتار", engines, if (accurate) 0 else engines.size - 1) {
+            if (engines.size == 1) {
+                Toast.makeText(this, "حالت دقیق روی گوشی ۳۲ بیتی کار نمی‌کند", Toast.LENGTH_LONG).show()
+                return@choice
+            }
             accurate = it == 0
             prefs.edit().putBoolean("accurate", accurate).apply()
         }
