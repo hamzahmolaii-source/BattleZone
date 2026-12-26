@@ -36,6 +36,31 @@ object Speech {
         return result
     }
 
+    /** One sentence or phrase per piece: cut at every pause, never longer than about 7 seconds. */
+    fun phrases(audio: FloatArray): List<Pair<Int, Int>> {
+        val frame = AudioDecoder.RATE * 30 / 1000
+        val result = mutableListOf<Pair<Int, Int>>()
+        for ((from, to) in split(audio)) {
+            var a = from
+            while (to - a > 233 * frame) {
+                // the quietest moment between the third and the seventh second
+                var cut = a + 100 * frame
+                var quietest = Float.MAX_VALUE
+                var i = cut
+                while (i < a + 233 * frame) {
+                    var e = 0f
+                    for (j in i until i + frame * 4) e += audio[j] * audio[j]
+                    if (e < quietest) { quietest = e; cut = i + frame * 2 }
+                    i += frame
+                }
+                result.add(a to cut)
+                a = cut
+            }
+            result.add(a to to)
+        }
+        return result
+    }
+
     /** Spoken parts joined into blocks of up to [seconds]. */
     fun blocks(audio: FloatArray, seconds: Int): List<Pair<Int, Int>> {
         val result = mutableListOf<Pair<Int, Int>>()

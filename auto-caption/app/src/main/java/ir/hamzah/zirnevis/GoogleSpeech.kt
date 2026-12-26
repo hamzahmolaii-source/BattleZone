@@ -50,22 +50,48 @@ class GoogleSpeech(private val context: Context) {
 
     /** Must be called from a background thread. */
     fun transcribe(samples: FloatArray): String {
-        working?.let { return result(listen(samples, it)) }
+        val loud = louder(samples)
+        working?.let { way ->
+            var answer = listen(loud, way)
+            var tries = 1
+            // the service fails now and then: ask again before giving up on this piece
+            while (answer.text.isEmpty() && tries < 3 && answer.error != 0 &&
+                answer.error != SpeechRecognizer.ERROR_NO_MATCH && answer.error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                Thread.sleep(700)
+                answer = listen(loud, way)
+                tries++
+            }
+            // one lost piece must not throw away the rest of the video
+            return answer.text
+        }
         val codes = LinkedHashMap<String, MutableList<Int>>()
+        var silent = false
         for (way in ways()) {
-            val answer = listen(samples, way)
+            val answer = listen(loud, way)
             Log.i("CAPTEST", "google ${way.name} ${way.language} ${way.segmented}: ${answer.error} ${answer.text}")
             if (answer.text.isNotEmpty()) {
                 working = way
                 return answer.text
             }
+            if (answer.error == SpeechRecognizer.ERROR_NO_MATCH || answer.error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) silent = true
             codes.getOrPut(way.name) { mutableListOf() }.add(if (answer.finished) answer.error else -2)
-            // nothing was said, or there is no connection: another way will not help
+            // there is no connection or no permission: another way will not help
             if (answer.error == SpeechRecognizer.ERROR_NETWORK || answer.error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                 answer.error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) return result(answer)
         }
+        // some way listened and heard no words in this piece
+        if (silent) return ""
         val report = codes.entries.joinToString(" | ") { it.key + " " + it.value.joinToString(",") }
         throw IllegalStateException("هیچ سرویس گوگلِ این گوشی صدای ویدیو را به فارسی نپذیرفت.\n$report")
+    }
+
+    /** Quiet recordings are turned up, and a short silence is put before the first word. */
+    private fun louder(samples: FloatArray): FloatArray {
+        var peak = 0f
+        for (s in samples) peak = maxOf(peak, kotlin.math.abs(s))
+        val gain = if (peak > 0.01f) minOf(0.9f / peak, 8f) else 1f
+        val lead = AudioDecoder.RATE * 3 / 10
+        return FloatArray(lead + samples.size) { if (it < lead) 0f else samples[it - lead] * gain }
     }
 
     private fun result(answer: Answer): String {
@@ -140,7 +166,16 @@ class GoogleSpeech(private val context: Context) {
                 // the audio, then a second of silence so the last word is finished
                 val data = ByteBuffer.allocate((samples.size + AudioDecoder.RATE) * 2).order(ByteOrder.LITTLE_ENDIAN)
                 for (s in samples) data.putShort((s.coerceIn(-1f, 1f) * 32767).toInt().toShort())
-                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { it.write(data.array()) }
+                ParcelFileDescriptor.AutoCloseOutputStream(pipe[1]).use { out ->
+                    val bytes = data.array()
+                    var at = 0
+                    while (at < bytes.size) {
+                        val n = minOf(3200, bytes.size - at)
+                        out.write(bytes, at, n)
+                        at += n
+                        Thread.sleep(30)
+                    }
+                }
             } catch (e: Exception) {
                 Log.w("CAPTEST", "audio pipe: $e")
             }

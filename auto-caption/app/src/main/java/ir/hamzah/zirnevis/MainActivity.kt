@@ -421,7 +421,7 @@ class MainActivity : Activity() {
         val timed: List<List<Word>>
         if (BuildConfig.LITE) {
             // no offline model: short blocks keep the estimated word times close
-            blocks = Speech.blocks(audio, 8)
+            blocks = if (way == GOOGLE) Speech.phrases(audio) else Speech.blocks(audio, 8)
             timed = blocks.map { emptyList<Word>() }
         } else {
             val fast = Transcriber(assets)
