@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.util.Log
 import android.view.Gravity
@@ -41,6 +42,10 @@ import androidx.media3.ui.PlayerView
 import java.io.File
 import kotlin.concurrent.thread
 
+private const val ONLINE = 0
+private const val FAST = 1
+private const val OFFLINE = 2
+
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var painter: CaptionPainter
@@ -56,7 +61,7 @@ class MainActivity : Activity() {
     private var words: List<Word> = emptyList()
     private var captions = mutableListOf<Caption>()
     private var maxWords = 4
-    private var accurate = true
+    private var engine = ONLINE
     private lateinit var styles: LinearLayout
     private var busy = false
 
@@ -104,7 +109,7 @@ class MainActivity : Activity() {
         painter.size = prefs.getInt("size", 1)
         painter.position = prefs.getInt("position", 0)
         maxWords = prefs.getInt("words", 4)
-        accurate = prefs.getBoolean("accurate", true) && android.os.Process.is64Bit()
+        engine = prefs.getInt("engine", ONLINE).coerceIn(ONLINE, if (android.os.Process.is64Bit()) OFFLINE else FAST)
         player = ExoPlayer.Builder(this).build()
         player.repeatMode = Player.REPEAT_MODE_ONE
 
@@ -142,17 +147,18 @@ class MainActivity : Activity() {
         pick = button("انتخاب ویدیو", Color.rgb(108, 77, 246)) { choose() }
         val top = LinearLayout(this).apply { isBaselineAligned = false }
         top.addView(pick, LinearLayout.LayoutParams(0, dp(56), 2f))
-        val engines = if (android.os.Process.is64Bit()) listOf("دقیق (کند)", "سریع") else listOf("سریع")
-        val mode = choice("تشخیص گفتار", engines, if (accurate) 0 else engines.size - 1) {
-            if (engines.size == 1) {
-                Toast.makeText(this, "حالت دقیق روی گوشی ۳۲ بیتی کار نمی‌کند", Toast.LENGTH_LONG).show()
-                return@choice
-            }
-            accurate = it == 0
-            prefs.edit().putBoolean("accurate", accurate).apply()
+        val engines = mutableListOf("آنلاین (دقیق)", "سریع (آفلاین)")
+        if (android.os.Process.is64Bit()) engines.add("آفلاین دقیق (خیلی کند)")
+        val mode = choice("تشخیص گفتار", engines, engine) {
+            engine = it
+            prefs.edit().putInt("engine", engine).apply()
+            if (engine == ONLINE && Online(prefs).key.isEmpty()) settings(null)
         }
         top.addView(mode, LinearLayout.LayoutParams(0, dp(56), 1f).apply { marginStart = dp(8) })
         root.addView(top, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val keys = button("کلید سرویس آنلاین", Color.rgb(44, 44, 60)) { if (!busy) settings(null) }
+        keys.textSize = 13f
+        root.addView(keys, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
 
         fun save(key: String, value: Int) = prefs.edit().putInt(key, value).apply()
         styles = LinearLayout(this)
@@ -288,19 +294,64 @@ class MainActivity : Activity() {
         if (requestCode == 1 && resultCode == RESULT_OK) data?.data?.let { load(it) }
     }
 
-    private fun load(uri: Uri) {
-        if (busy) return
-        if (accurate && !ModelStore.ready(this) && !BuildConfig.CI_TEST) {
-            AlertDialog.Builder(this)
-                .setTitle("مدل دقیق")
-                .setMessage("برای تشخیص دقیق، یک بار باید حدود ${ModelStore.megabytes} مگابایت دانلود شود. اگر قطع شد از همان‌جا ادامه می‌دهد. اکنون دانلود شود؟")
-                .setPositiveButton("دانلود") { _, _ -> process(uri, true) }
-                .setNegativeButton("فعلاً حالت سریع") { _, _ -> process(uri, false) }
-                .show()
-        } else process(uri, accurate)
+    private fun prefs() = getSharedPreferences("style", MODE_PRIVATE)
+
+    /** Asks for the service key; [then] runs after it is saved. */
+    private fun settings(then: (() -> Unit)?) {
+        val online = Online(prefs())
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun field(label: String, value: String, type: Int): EditText {
+            box.addView(TextView(this).apply { text = label })
+            val e = EditText(this).apply {
+                setText(value)
+                inputType = type
+                textDirection = View.TEXT_DIRECTION_LTR
+            }
+            box.addView(e)
+            return e
+        }
+        val key = field("کلید (API Key)", online.key, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val url = field("آدرس سرویس", online.url, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val model = field("مدل (${Online.MODELS.joinToString("، ")})", online.model, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        box.addView(TextView(this).apply {
+            text = "کلید را از سایت سرویس (پیش‌فرض: avalai.ir) با حساب خودتان بگیرید. در حالت آنلاین، صدای ویدیو به این سرویس فرستاده می‌شود و ممکن است هزینه داشته باشد."
+        })
+        val scroll = ScrollView(this).apply { addView(box) }
+        AlertDialog.Builder(this)
+            .setTitle("سرویس آنلاین")
+            .setView(scroll)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val address = url.text.toString().trim()
+                if (address.isNotEmpty() && !address.startsWith("https://")) {
+                    Toast.makeText(this, "آدرس باید با https:// شروع شود", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs().edit()
+                        .putString("key", key.text.toString().trim())
+                        .putString("url", address.ifEmpty { null })
+                        .putString("model", model.text.toString().trim().ifEmpty { null })
+                        .apply()
+                    if (key.text.isNotBlank()) then?.invoke()
+                }
+            }
+            .setNegativeButton("بستن", null)
+            .show()
     }
 
-    private fun process(uri: Uri, best: Boolean) {
+    private fun load(uri: Uri) {
+        if (busy) return
+        if (engine == ONLINE && Online(prefs()).key.isEmpty() && !BuildConfig.CI_TEST) {
+            settings { process(uri, ONLINE) }
+        } else if (engine == OFFLINE && !ModelStore.ready(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("مدل آفلاین دقیق")
+                .setMessage("یک بار حدود ${ModelStore.megabytes} مگابایت دانلود می‌شود و روی بعضی گوشی‌ها بسیار کند است. دانلود شود؟")
+                .setPositiveButton("دانلود") { _, _ -> process(uri, OFFLINE) }
+                .setNegativeButton("فعلاً حالت سریع") { _, _ -> process(uri, FAST) }
+                .show()
+        } else process(uri, engine)
+    }
+
+    private fun process(uri: Uri, way: Int) {
         source = uri
         words = emptyList()
         captions = mutableListOf()
@@ -312,12 +363,12 @@ class MainActivity : Activity() {
         thread {
             try {
                 fun show(label: String, p: Int) = main.post { status.text = "$label $p٪"; bar.progress = p }
-                if (best && !ModelStore.ready(this)) {
+                if (way == OFFLINE && !ModelStore.ready(this)) {
                     ModelStore.download(this) { p, text -> main.post { status.text = text; bar.progress = p } }
                     Log.i("CAPTEST", "model downloaded " + ModelStore.file(this).length())
                 }
                 val audio = AudioDecoder.decode(this, uri) { show("خواندن صدا", it) }
-                val result = if (best) accurateWords(audio) else {
+                val result = if (way != FAST) accurateWords(audio, way) else {
                     main.post { status.text = "آماده‌سازی تشخیص گفتار…" }
                     val t = Transcriber(assets)
                     try { t.words(audio) { show("تشخیص گفتار", it) } } finally { t.release() }
@@ -342,8 +393,8 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Text from the Persian Whisper model, word times from the fast model. */
-    private fun accurateWords(audio: FloatArray): List<Word> {
+    /** Text from the online service or the Persian Whisper model, word times from the fast model. */
+    private fun accurateWords(audio: FloatArray, way: Int): List<Word> {
         main.post { status.text = "زمان‌بندی کلمه‌ها…" }
         val fast = Transcriber(assets)
         val blocks: List<Pair<Int, Int>>
@@ -357,27 +408,36 @@ class MainActivity : Activity() {
         } finally {
             fast.release()
         }
-        main.post { status.text = "آماده‌سازی مدل دقیق…"; bar.progress = 0 }
-        val handle = Whisper.load(ModelStore.file(this).path, applicationInfo.nativeLibraryDir)
-        if (handle == 0L) throw IllegalStateException("مدل باز نشد؛ شاید حافظه گوشی کم است. حالت سریع را امتحان کنید")
+        var handle = 0L
+        val online = Online(prefs())
+        if (way == OFFLINE) {
+            main.post { status.text = "آماده‌سازی مدل دقیق…"; bar.progress = 0 }
+            handle = Whisper.load(ModelStore.file(this).path, applicationInfo.nativeLibraryDir)
+            if (handle == 0L) throw IllegalStateException("مدل باز نشد؛ شاید حافظه گوشی کم است")
+        }
         try {
             val result = mutableListOf<Word>()
             val threads = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
             blocks.forEachIndexed { i, b ->
                 // blocks where the fast model heard nothing are music or noise
                 if (timed[i].isEmpty()) return@forEachIndexed
-                main.post { status.text = "تشخیص دقیق: بخش ${i + 1} از ${blocks.size}. برنامه را باز نگه دارید"; bar.progress = i * 100 / blocks.size }
+                val where = "بخش ${i + 1} از ${blocks.size}"
+                main.post {
+                    status.text = if (way == ONLINE) "تشخیص آنلاین: $where" else "تشخیص دقیق: $where. برنامه را باز نگه دارید"
+                    bar.progress = i * 100 / blocks.size
+                }
+                val piece = audio.copyOfRange(b.first, b.second)
                 val began = System.currentTimeMillis()
-                val bytes = Whisper.transcribe(handle, audio.copyOfRange(b.first, b.second), threads)
-                    ?: throw IllegalStateException("تشخیص گفتار ناموفق بود")
-                val text = String(bytes, Charsets.UTF_8)
+                val text = if (way == ONLINE) online.transcribe(piece) else String(
+                    Whisper.transcribe(handle, piece, threads) ?: throw IllegalStateException("تشخیص گفتار ناموفق بود"),
+                    Charsets.UTF_8)
                 Log.i("CAPTEST", "block ${i + 1} took ${(System.currentTimeMillis() - began) / 1000}s: $text")
                 result.addAll(Align.words(text.split(' ', '\n').filter { it.isNotBlank() }, timed[i],
                     b.first.toFloat() / AudioDecoder.RATE, b.second.toFloat() / AudioDecoder.RATE))
             }
             return result
         } finally {
-            Whisper.free(handle)
+            if (handle != 0L) Whisper.free(handle)
         }
     }
 

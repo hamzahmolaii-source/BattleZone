@@ -3,8 +3,10 @@ set -x
 mkdir -p result
 adb install -r test.apk
 adb logcat -c
+python3 auto-caption/mock.py > result/mock.txt 2>&1 &
+adb reverse tcp:8808 tcp:8808
 adb shell am start -n ir.hamzah.zirnevis/.MainActivity
-for i in $(seq 1 400); do
+for i in $(seq 1 120); do
   sleep 4
   adb logcat -d -s CAPTEST:* AndroidRuntime:E > result/log.txt
   if grep -q READY result/log.txt && [ ! -f result/screen.png ]; then adb exec-out screencap -p > result/screen.png; fi
