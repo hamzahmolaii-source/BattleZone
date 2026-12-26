@@ -5,19 +5,29 @@ on:
 permissions:
   contents: write
 jobs:
-  eval:
-    runs-on: ubuntu-latest
+  quant:
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
       - run: |
-          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -q sherpa-onnx onnx onnxruntime soundfile jiwer huggingface_hub transformers
-      - env:
+          pip install -q numpy soundfile jiwer huggingface_hub
+          git clone -q --depth 1 --branch v1.8.2 https://github.com/ggml-org/whisper.cpp
+          cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF > /dev/null
+          cmake --build whisper.cpp/build -j4 --target whisper-cli quantize > /dev/null || cmake --build whisper.cpp/build -j4 > /dev/null
+          ls whisper.cpp/build/bin
+          curl -fL --retry 3 https://huggingface.co/givia/whisper-large-v3-turbo-persian/resolve/main/ggml-persian-v3-turbo.bin -o model-f16.bin
+          ls -l model-f16.bin
+      - run: python asr-eval/quant.py
+      - name: Publish the model
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for m in whisper rizeh80 rizeh128 taraneh; do
-            timeout 2400 python asr-eval/eval.py $m > $m.log 2>&1 || { echo "$m failed $?" >> result/report.txt; tail -c 1500 $m.log >> result/report.txt; }
-            (cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm $m && git push -qf https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY asr-eval-result) || true
-          done
+          cp model-q5_0.bin whisper-fa-q5.bin
+          cp model-q8_0.bin whisper-fa-q8.bin
+          gh release create whisper-fa-1 whisper-fa-q5.bin whisper-fa-q8.bin --target ${{ github.sha }} --latest=false --title "Persian Whisper model" \
+            --notes "Quantized copy of givia/whisper-large-v3-turbo-persian (CC-BY-4.0, https://huggingface.co/givia/whisper-large-v3-turbo-persian), itself based on OpenAI Whisper large-v3-turbo (MIT). Changes: ggml q5_0 and q8_0 quantization."
+      - if: always()
+        run: |
+          cd result && rm -rf .git && git init -q -b asr-eval-result && git config user.name ci && git config user.email ci@users.noreply.github.com && git add . && git commit -qm quant && git push -qf https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} asr-eval-result
