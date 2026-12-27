@@ -147,7 +147,7 @@ class GoogleSpeech(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, way.language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(hints.take(200)))
+            .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList((hints + Vocab.SPOKEN).distinct().take(500)))
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
