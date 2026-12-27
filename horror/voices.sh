@@ -2,7 +2,7 @@
 out=app/src/main/assets
 pip install -q edge-tts || true
 n=1
-for text in "برگرد" "کجا میری؟" "پیدات کردم" "صدای نفست رو می‌شنوم" "بخواب عزیزم، امشب شب هفتمه" "تنهام نذار"; do
+for text in "برگرد" "کجا میری؟" "پیدات کردم" "صدای نفست رو می‌شنوم" "بخواب عزیزم، امشب شب هفتمه" "تنهام نذار" "مامان اینجاست" "چرا در رو بستی؟" "عروسکم کو؟" "لالا لالا، گل لاله. بخواب امشب، که شب تاره"; do
   edge-tts --voice fa-IR-DilaraNeural --rate=-30% --pitch=-12Hz --text "$text" --write-media /tmp/v.mp3 \
     || espeak-ng -v fa+f3 -s 100 -w /tmp/v.mp3 "$text"
   ffmpeg -y -loglevel error -i /tmp/v.mp3 -filter_complex \
