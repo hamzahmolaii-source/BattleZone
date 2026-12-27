@@ -1,0 +1,2 @@
+stream|codec_type=audio|duration=7.893333
+stream|codec_type=video|width=1280|height=720|duration=7.840000|
