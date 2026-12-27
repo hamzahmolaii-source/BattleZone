@@ -10,6 +10,8 @@ import android.hardware.SensorManager;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.webkit.JavascriptInterface;
+import android.view.Surface;
+import android.view.View;
 import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -166,16 +168,35 @@ public class MainActivity extends Activity implements SensorEventListener {
         float[] v = new float[Math.min(4, event.values.length)];
         System.arraycopy(event.values, 0, v, 0, v.length);
         SensorManager.getRotationMatrixFromVector(matrix, v);
-        // columns of the matrix are the phone's right, up and screen-normal axes in world space
+        // columns of the matrix are the phone's right, up and screen-normal axes in world space;
+        // with the phone held sideways, the screen's right and up are the phone's other axes
+        int turn = getWindowManager().getDefaultDisplay().getRotation();
+        float[] right = {matrix[0], matrix[3], matrix[6]};
+        float[] up = {matrix[1], matrix[4], matrix[7]};
+        if (turn == Surface.ROTATION_90) {
+            right = new float[]{matrix[1], matrix[4], matrix[7]};
+            up = new float[]{-matrix[0], -matrix[3], -matrix[6]};
+        } else if (turn == Surface.ROTATION_270) {
+            right = new float[]{-matrix[1], -matrix[4], -matrix[7]};
+            up = new float[]{matrix[0], matrix[3], matrix[6]};
+        }
         web.evaluateJavascript(String.format(Locale.US,
                 "window.setBasis&&setBasis([%f,%f,%f],[%f,%f,%f],[%f,%f,%f])",
-                matrix[0], matrix[3], matrix[6], matrix[1], matrix[4], matrix[7],
+                right[0], right[1], right[2], up[0], up[1], up[2],
                 -matrix[2], -matrix[5], -matrix[8]), null);
     }
 
     @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
 
     @Override protected void onPause() { super.onPause(); sensors.unregisterListener(this); web.onPause(); }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        // the whole screen for the game: no status or navigation bar
+        if (focus) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
 
     @Override
     protected void onResume() {
