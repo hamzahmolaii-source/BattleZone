@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (!"game.invalid".equals(request.getUrl().getHost())) return null;
                 String name = request.getUrl().getPath().substring(1);
-                String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".mp3") ? "audio/mpeg" : name.endsWith(".bin") || name.endsWith(".glb") ? "application/octet-stream" : "text/html";
+                String type = name.endsWith(".js") ? "text/javascript" : name.endsWith(".mp3") ? "audio/mpeg" : name.endsWith(".jpg") ? "image/jpeg" : name.endsWith(".bin") || name.endsWith(".glb") ? "application/octet-stream" : "text/html";
                 try {
                     return new WebResourceResponse(type, "utf-8", getAssets().open(name));
                 } catch (IOException e) {

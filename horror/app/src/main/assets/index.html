@@ -155,8 +155,18 @@ function mesh(geo,m,x,y,z,parent=scene){const o=new THREE.Mesh(geo,m);o.position
 const box=(w,h,d,m,x,y,z,p)=>mesh(new THREE.BoxGeometry(w,h,d),m,x,y,z,p);
 const floor=mesh(new THREE.PlaneGeometry(W*S,H*S),mat({map:tex(wood,W,H),bumpMap:tex(wood,W,H),bumpScale:.04,shininess:22,specular:0x222018}),W*S/2,0,H*S/2);floor.rotation.x=-PI/2;
 const ceil=mesh(new THREE.PlaneGeometry(W*S,H*S),mat({map:tex(plaster,W/2,H/2)}),W*S/2,3,H*S/2);ceil.rotation.x=PI/2;
-{const sets=[[],[],[]];for(let r=0;r<H;r++)for(let c=0;c<W;c++)if(at(c,r)==='#'&&[-1,0,1].some(a=>[-1,0,1].some(b=>at(c+a,r+b)!=='#'))){const k=(c*7+r*13)%23;sets[k===0?1:k===5&&(c+r)%3===0?2:0].push([c,r])}
-const geo=new THREE.BoxGeometry(S,3,S),m4=new THREE.Matrix4();[paper,bloody,words].forEach((t,i)=>{const im=new THREE.InstancedMesh(geo,mat({map:tex(t),bumpMap:tex(t),bumpScale:.035}),sets[i].length);sets[i].forEach(([c,r],j)=>im.setMatrixAt(j,m4.makeTranslation(cx(c),1.5,cx(r))));scene.add(im)})}
+const walls=[];
+{const sets=[[],[],[],[],[],[]];for(let r=0;r<H;r++)for(let c=0;c<W;c++)if(at(c,r)==='#'&&[-1,0,1].some(a=>[-1,0,1].some(b=>at(c+a,r+b)!=='#'))){const k=(c*7+r*13)%23;sets[(c>=OFF-5?3:0)+(k===0?1:k===5&&(c+r)%3===0?2:0)].push([c,r])}
+const geo=new THREE.BoxGeometry(S,3,S),m4=new THREE.Matrix4(),skin=[paper,bloody,words];sets.forEach((set,i)=>{const t=tex(skin[i%3]),m=mat({map:t,bumpMap:t,bumpScale:.035});walls[i]=m;const im=new THREE.InstancedMesh(geo,m,set.length);set.forEach(([c,r],j)=>im.setMatrixAt(j,m4.makeTranslation(cx(c),1.5,cx(r))));scene.add(im)})}
+/* the inside wears the same wood and plaster as the house seen from the yard */
+const picture=(name,use)=>{const i=new Image();i.onload=()=>use(i);i.src='t_'+name+'.jpg'};
+const grime=(img,w,h,dim,n)=>paint(w,h,g=>{g.drawImage(img,0,0,w,h);g.fillStyle='rgba(8,6,4,'+dim+')';g.fillRect(0,0,w,h);stains(g,w,h,n,'rgba(25,16,6,.55)');noise(g,w,h,2600,.3)});
+const reskin=(m,c,rx,ry,bump=true)=>{const t=tex(c,rx,ry);m.map=t;if(bump&&m.bumpMap)m.bumpMap=t;m.needsUpdate=true};
+['wall1','wall2'].forEach((name,u)=>picture(name,img=>{const base=grime(img,256,384,.18,16),marked=src=>paint(256,384,g=>{g.drawImage(base,0,0);g.globalCompositeOperation='multiply';g.drawImage(src,0,0,256,384);g.globalCompositeOperation='source-over'});
+reskin(walls[u*3],base);for(const[k,extra]of[[1,g=>{for(let i=0;i<4;i++)hand(g,rnd(50,200),rnd(90,240),rnd(20,30),rnd(-.6,.6))}],[2,g=>{g.fillStyle='#4d0306';g.textAlign='center';g.font='bold 54px Tahoma';g.fillText('برنگرد',128,140);g.font='bold 30px Tahoma';g.fillText('او پشت توست',128,190);for(let i=0;i<22;i++)g.fillRect(rnd(50,210),rnd(130,195),2,rnd(8,60))}]])reskin(walls[u*3+k],paint(256,384,g=>{g.drawImage(base,0,0);extra(g)}))}));
+picture('floor',i=>reskin(floor.material,grime(i,256,256,.1,8),W,H));
+picture('ceil',i=>reskin(ceil.material,grime(i,256,256,.3,20),W/2,H/2));
+picture('rug',i=>{const c=grime(i,256,256,.2,10),m=mat({map:tex(c)});for(const[x,z,a]of[[7,7,0],[31,7,0],[21,13,PI/2],[81,13,PI/2],[19,29,0],[67,19,PI/2]]){const o=mesh(new THREE.PlaneGeometry(2.6,1.8),m,x,.008,z);o.rotation.set(-PI/2,0,a)}});
 const dark=mat({color:0x2a1a10}),darker=mat({color:0x140c07}),cloth=mat({color:0x57504a}),metal=mat({color:0x777777,shininess:40});
 const DOORS=new Map(),shut=(c,r)=>{const d=DOORS.get(r*W+c);return!!d&&!d.open};
 let dollModel=null;const fur=[],dolls=[],leaves=[],drawers=[],spotsUse=[];let safeDoor=null,cradleDoll=null;
