@@ -298,7 +298,7 @@ const later=(s,f)=>timers.push({t:s,f});
 function say(t,s=2.6){$('msg').textContent=t;$('msg').style.opacity=1;msgT=s}
 function hud(){$('keys').textContent='🔑 '+fa(keys)+' از '+fa(3)}
 function vib(p){if(navigator.vibrate)try{navigator.vibrate(p)}catch(e){}}
-function reset(){M.on=false;M.count=0;monster.visible=false;E.behind=false;$('note').hidden=true;$('flash').hidden=true;faceUsed=closetUsed=false;flashFace=0;E.close=false;keys=0;time=0;timers=[];eventT=18;flick=shake=blackout=pop=0;tvOn=false;peace=false;safeOpen=false;typed='';if(jumper){jumpScene.remove(jumper.o);jumper=null}jumpCD=12;firstDoor=false;kid.visible=false;roll=0;lullT=25;askT=0;if(chair.children.length)parkChairs();code=[0,0,0].map(()=>1+(Math.random()*9|0));known=[false,false,false];for(const d of DOORS.values()){d.open=false;d.a=0;d.g.rotation.y=0}for(const d of drawers){d.open=false;d.d.position.z=.17}safeDoor.rotation.y=0;cradleDoll.visible=false;$('pause').hidden=$('reader').hidden=$('safeBox').hidden=true;$('crouch').classList.remove('on');paused=false;Object.assign(P,{crouch:false,eye:1.65,doll:false,x:cx(2),z:cx(3),yaw:-2.2,pitch:0,battery:100,air:100,stamina:1,light:true,run:false,hidden:null,breath:false,noise:0});Object.assign(E,{x:cx(9),z:cx(16),state:'sleep',path:[],target:null,t:0,seen:0,lost:0,linger:0});her.visible=false;for(const p of portraits)p.red=false;
+function reset(){M.on=false;M.count=0;monster.visible=false;E.behind=false;$('note').hidden=true;$('flash').hidden=true;faceUsed=closetUsed=false;flashFace=0;E.close=false;keys=0;time=0;timers=[];eventT=18;flick=shake=blackout=pop=0;tvOn=false;peace=false;safeOpen=false;typed='';if(jumper){jumpScene.remove(jumper.o);jumper=null}jumpCD=12;firstDoor=false;kid.visible=false;roll=0;lullT=25;askT=0;if(watcher)watcher.visible=false;followT=0;followCD=25;creepT=0;bagE=[];walked=false;if(chair.children.length)parkChairs();code=[0,0,0].map(()=>1+(Math.random()*9|0));known=[false,false,false];for(const d of DOORS.values()){d.open=false;d.a=0;d.g.rotation.y=0}for(const d of drawers){d.open=false;d.d.position.z=.17}safeDoor.rotation.y=0;cradleDoll.visible=false;$('pause').hidden=$('reader').hidden=$('safeBox').hidden=true;$('crouch').classList.remove('on');paused=false;Object.assign(P,{crouch:false,eye:1.65,doll:false,x:cx(2),z:cx(3),yaw:-2.2,pitch:0,battery:100,air:100,stamina:1,light:true,run:false,hidden:null,breath:false,noise:0});Object.assign(E,{x:cx(9),z:cx(16),state:'sleep',path:[],target:null,t:0,seen:0,lost:0,linger:0});her.visible=false;for(const p of portraits)p.red=false;
 for(const i of items)scene.remove(i.g);items.length=0;const spots=KEYSPOTS.slice(),used=[];while(used.length<2&&spots.length){const s=spots.splice(Math.random()*spots.length|0,1)[0];if(used.every(u=>Math.abs(u[0]-s[0])+Math.abs(u[1]-s[1])>7)){used.push(s);makeItem('key',...s)}}
 for(const s of KEYSPOTS)if(used.length<2&&!used.includes(s)){used.push(s);makeItem('key',...s)}
 for(const s of BATSPOTS.slice().sort(()=>Math.random()-.5).slice(0,4))makeItem('bat',...s);
@@ -314,7 +314,7 @@ function beside(x,z){let best=null,bd=1e9;for(const[c,r]of free){const d=Math.hy
 const herDist=()=>Math.hypot(E.x-P.x,E.z-P.z);
 function panTo(x,z){return Math.sin(Math.atan2(x-P.x,z-P.z)-(P.yaw+PI))*-1}
 function goTo(c,r){E.path=path(cell(E.x),cell(E.z),c,r);E.target=[c,r]}
-function wake(){if(E.state!=='sleep'||M.on||!running||peace)return;E.state='walk';her.visible=true;const far=free.filter(([c,r])=>floorOf(cx(c))===floorOf(P.x)&&Math.hypot(cx(c)-P.x,cx(r)-P.z)>10);const[c,r]=pick(far.length?far:free);E.x=cx(c);E.z=cx(r);E.path=[]}
+function wake(){if(E.state!=='sleep'||M.on||!running||peace||calm())return;E.state='walk';her.visible=true;const far=free.filter(([c,r])=>floorOf(cx(c))===floorOf(P.x)&&Math.hypot(cx(c)-P.x,cx(r)-P.z)>10);const[c,r]=pick(far.length?far:free);E.x=cx(c);E.z=cx(r);E.path=[]}
 function chase(){if(E.state==='chase')return;E.state='chase';E.seen=time;stinger();voice(3,1);vib([200,80,200]);say('تو را دید! فرار کن و قایم شو',2.5)}
 /* ---------- her mind ---------- */
 function think(dt){if(E.state==='sleep')return;const d=herDist(),view=!P.hidden&&sees(E.x,E.z,P.x,P.z);
@@ -360,6 +360,8 @@ monster.position.set(M.x+(M.charge?rnd(-.05,.05):0),0,M.z);monster.rotation.x=M.
 /* a message arrives, as if on your own phone */
 function note(text){const n=$('note');n.innerHTML='<b>پیام جدید · ناشناس</b>'+text;n.hidden=false;tone(880,870,.12,.4);tone(1320,1300,.2,.4,'sine',0,.14);vib([120,60,120]);later(4.5,()=>n.hidden=true)}
 function randomEvent(){if(M.on||peace)return;if(P.hidden||E.state==='chase'||E.state==='crawl')return;
+/* drawn from a bag, so nothing comes twice in a row */
+if(calm()||Math.random()<.5){if(!bagE.length)bagE=shuffle(['follow','door','watch','chair','silence','knock','voice','scratch']);if(subtle(bagE.pop())||calm())return}
 const open=[...DOORS.values()].filter(d=>{const q=Math.hypot(cx(d.c)-P.x,cx(d.r)-P.z);return d.open&&q>2&&q<10});if(open.length&&Math.random()<.35){const d=pick(open);swing(d.c,d.r,false,true);vib([120]);return}
 if(Math.random()<.22&&leap())return;if(Math.random()<.14&&child())return;if(Math.random()<.12&&wheel())return;
 if(Math.random()<.28){pick([()=>play('scratch',{v:1,pan:rnd(-1,1),rate:rnd(.8,1)}),()=>knock(rnd(-1,1)),()=>play('demon',{v:.3,pan:rnd(-1,1),rate:.8,dur:4,fade:.8}),()=>voice(7,.6),()=>{if(!P.doll)voice(9,.7)}])();return}
@@ -382,6 +384,28 @@ function extras(dt){const up=floorOf(P.x);askT-=dt;
 if(kid.visible){kid.rotation.y=Math.atan2(P.x-kid.position.x,P.z-kid.position.z);kidT-=dt;const d=Math.hypot(kid.position.x-P.x,kid.position.z-P.z);if(d<3.2||kidT<0){kid.visible=false;if(d<3.2){stinger();flick=.8;vib([200])}else play('steps',{v:.6,pan:panTo(kid.position.x,kid.position.z),rate:1.4})}}
 if(roll>0&&rolling){roll-=dt;const c=rolling,dx=P.x-c.position.x,dz=P.z-c.position.z,d=Math.hypot(dx,dz);c.rotation.y=Math.atan2(dx,dz);if(d>1.3){const nx=c.position.x+dx/d*3.6*dt,nz=c.position.z+dz/d*3.6*dt;if(!solid(cell(nx),cell(nz))&&!shut(cell(nx),cell(nz))){c.position.x=nx;c.position.z=nz}if(Math.random()<.18)tone(rnd(900,1300),rnd(700,900),.09,.14,'triangle',panTo(nx,nz))}else{roll=0;slam();vib([150])}}
 if((lullT-=dt)<0){lullT=rnd(40,70);if(!peace&&E.state!=='chase'&&!M.on){const pan=up?panTo(cx(OFF+9),cx(2)):rnd(-.5,.5),v=up?1:.45;lullaby(v,pan);if(up||Math.random()<.4)later(6.5,()=>{if(running&&E.state!=='chase')voice(10,v*.8,pan)})}}}
+/* ---------- the mind: a quiet start, steps that are not yours, someone watching ---------- */
+const calm=()=>keys===0&&time<75&&!P.doll;
+let watcher=null,watchT=0,seenT=0,followT=0,followCD=25,followYaw=0,fstep=.6,walked=false,lastX=0,lastZ=0,chairT=0,creepT=0,bagE=[];
+const shuffle=a=>a.sort(()=>Math.random()-.5);
+/* she stands far off, perfectly still, and is gone when you stare or come near */
+function watch(){if(peace||M.on||her.children.length<2||E.state==='chase')return false;const spots=free.filter(([c,r])=>{const x=cx(c),z=cx(r),d=Math.hypot(x-P.x,z-P.z);return d>7&&d<14&&floorOf(x)===floorOf(P.x)&&looking(x,z,21)});if(!spots.length)return false;if(!watcher){watcher=her.clone();watcher.traverse(o=>{if(o.isMesh&&o.material.emissive){const m=o.material.clone();m.onBeforeCompile=o.material.onBeforeCompile;m.emissive.setHex(0x3a4048);o.material=m}});scene.add(watcher)}const[c,r]=pick(spots);watcher.position.set(cx(c),0,cx(r));watcher.rotation.set(0,Math.atan2(P.x-cx(c),P.z-cx(r)),0);watcher.visible=true;watchT=10;seenT=0;return true}
+/* the wheelchair only moves while you are not looking at it */
+function creepChair(){if(roll>0||!chair.children.length||creepT>0)return false;const c=floorOf(P.x)?chair:chair2;for(let d=8;d>=5;d-=.5){const x=P.x+Math.sin(P.yaw)*d,z=P.z+Math.cos(P.yaw)*d;if(!solid(cell(x),cell(z))&&!isStair(cell(x),cell(z))&&sees(P.x,P.z,x,z)){c.position.set(x,0,z);rolling=c;creepT=22;chairT=1;return true}}return false}
+function openAlone(){const list=[...DOORS.values()].filter(d=>{const q=Math.hypot(cx(d.c)-P.x,cx(d.r)-P.z);return!d.open&&q>2.5&&q<12});if(!list.length)return false;const d=pick(list);swing(d.c,d.r,true);creak(.18,panTo(cx(d.c),cx(d.r)));return true}
+/* everything goes silent, and then */
+function hush(){duck(3.6);flick=.3;later(3.4,()=>{if(!running||P.hidden||E.state==='chase')return;if(!leap(null,false)&&!inYourFace())play('scream',{v:1.3,rate:.8,pan:0,dur:1.5,fade:.4})})}
+function subtle(kind){if(kind==='follow'){followCD=0;return true}if(kind==='door')return openAlone();if(kind==='watch')return time>30&&watch();if(kind==='chair')return!calm()&&creepChair();if(kind==='silence'){if(calm())return false;hush();return true}
+if(kind==='knock'){knock(rnd(-1,1));return true}if(kind==='voice'){breathe(.5,rnd(-1,1));later(.9,()=>voice(pick([1,2,7]),.55));return true}play('scratch',{v:.9,pan:rnd(-1,1),rate:rnd(.8,1)});return true}
+function mind(dt){const moved=Math.hypot(P.x-lastX,P.z-lastZ),walking=moved>dt*.4&&moved<2&&!P.hidden;lastX=P.x;lastZ=P.z;followCD-=dt;
+if(walking&&followCD<0&&followT<=0&&E.state!=='chase'){followT=rnd(6,11);followYaw=P.yaw;followCD=rnd(30,55);fstep=.8}
+if(followT>0){followT-=dt;let d=Math.abs(P.yaw-followYaw)%(PI*2);if(d>PI)d=PI*2-d;
+if(d>1.9){followT=0;walked=false;if(!calm()&&Math.random()<.4){const b=behindMe();if(b&&E.state==='walk'){appear(b[0],b[1],1.6);pop=1}}else later(1.4,()=>breathe(.7,0))}
+else if(walking){walked=true;if((fstep-=dt)<0){fstep=P.run?.3:.53;later(.24,()=>step(.34,rnd(-.2,.2),false))}}
+else if(walked){walked=false;followT=0;later(.4,()=>step(.5,0,false));later(1,()=>step(.45,0,false));later(2.6,()=>{if(running&&!calm())breathe(.8,rnd(-.3,.3))})}}
+if(watcher&&watcher.visible){watchT-=dt;watcher.rotation.y=Math.atan2(P.x-watcher.position.x,P.z-watcher.position.z);const d=Math.hypot(watcher.position.x-P.x,watcher.position.z-P.z),eye=looking(watcher.position.x,watcher.position.z,22);if(eye&&P.light)seenT+=dt;if(seenT>1.3||d<7||watchT<0||E.state==='chase'||M.on){watcher.visible=false;if(seenT>0){flick=.9;later(1.1,()=>voice(pick([2,6]),.7))}}}
+if(creepT>0&&rolling){creepT-=dt;chairT-=dt;const c=rolling,dx=P.x-c.position.x,dz=P.z-c.position.z,d=Math.hypot(dx,dz)||1;if(floorOf(c.position.x)!==floorOf(P.x)||roll>0)creepT=0;else if(chairT<0&&!looking(c.position.x,c.position.z,30)){chairT=rnd(.9,1.7);const nx=c.position.x+dx/d*1.3,nz=c.position.z+dz/d*1.3;if(!solid(cell(nx),cell(nz))&&!shut(cell(nx),cell(nz))&&!isStair(cell(nx),cell(nz))){c.position.set(nx,0,nz);c.rotation.y=Math.atan2(dx,dz);tone(rnd(900,1300),rnd(600,800),.22,.2,'triangle',panTo(nx,nz))}}
+if(creepT>0&&d<1.9){creepT=0;stinger();flick=1.2;vib([300]);later(.5,()=>leap(null,false))}}}
 /* ---------- things that jump at you and do not kill ---------- */
 const jumpScene=new THREE.Scene(),jcam=new THREE.PerspectiveCamera(68,2,.02,20);{const l=new THREE.PointLight(0xfff0e0,1.5,6);l.position.set(.2,.1,.2);jumpScene.add(l,new THREE.AmbientLight(0x3a2a30,1))}
 let jumper=null,jumpT=0,jumpCD=12,bag=[],firstDoor=false;
@@ -389,7 +413,7 @@ const HEAD={girl:[1.14,.12],beast:[1.93,.3],hang:[1.86,.12],bats:[0,0]};
 function bats(){const g=new THREE.Group(),skin=new THREE.MeshPhongMaterial({color:0x2a2024,side:THREE.DoubleSide,emissive:0x0c0809}),eye=new THREE.MeshBasicMaterial({color:0xff2018}),wing=new THREE.BufferGeometry();
 wing.setAttribute('position',new THREE.Float32BufferAttribute([0,.03,0,.19,.09,0,.13,-.01,0, 0,.03,0,.13,-.01,0,.05,-.05,0, 0,.03,0,-.13,-.01,0,-.19,.09,0, 0,.03,0,-.05,-.05,0,-.13,-.01,0],3));wing.computeVertexNormals();
 for(let i=0;i<26;i++){const b=new THREE.Group();mesh(wing,skin,0,0,0,b);mesh(new THREE.SphereGeometry(.035,8,6),skin,0,0,0,b);for(const q of[-1,1])mesh(new THREE.SphereGeometry(.007,6,6),eye,q*.015,.012,.032,b);b.position.set(rnd(-.7,.7),rnd(-.4,.4),rnd(-1.4,.3));b.userData.f=rnd(0,7);g.add(b)}return g}
-function leap(kind,force){if(!running||peace||M.on||jumper||E.state==='chase'||E.state==='crawl'||(!force&&jumpCD>0))return false;
+function leap(kind,force){if((calm()&&(!force||!kind))||!running||peace||M.on||jumper||E.state==='chase'||E.state==='crawl'||(!force&&jumpCD>0))return false;
 if(!kind){if(!bag.length)bag=['girl','beast','hang','bats'].sort(()=>Math.random()-.5);kind=bag.pop()}
 let o=null;if(kind==='bats')o=bats();else{const src=kind==='girl'?kid:kind==='beast'?monster:her;if(!src||!src.children.length)return false;o=src.clone();o.visible=true;o.position.set(0,0,0);o.rotation.set(0,0,0);if(kind==='hang'){const h=o.children[her.children.indexOf(head)];h.visible=true;h.scale.setScalar(.7);h.position.z=.16}}
 jumper={o,kind};jumpScene.add(o);jumpT=0;jumpCD=38;flick=.7;if(kind==='bats'){for(let i=0;i<14;i++)tone(rnd(2600,4200),rnd(1800,2600),.09,.12,'square',rnd(-1,1),i*.06);slam()}else{play('scream',{v:1.3,rate:kind==='girl'?1.35:kind==='beast'?.65:.85,dur:1.6,fade:.4});stinger()}vib([250,50,180]);return true}
@@ -441,7 +465,7 @@ hold('breath',()=>P.breath=true,()=>P.breath=false);
 hold('light',()=>{P.light=!P.light;tone(900,500,.04,.15,'square')});
 hold('act',()=>{if(!running)return;if(P.hidden){P.x=P.hidden.ox;P.z=P.hidden.oz;P.hidden=null;P.breath=false;creak(.1);return}const t=near;if(!t)return;
 if(t.kind==='hide'){if(nearHide&&nearHide.kind==='C'&&Math.random()<.25&&E.state==='sleep')later(2.2,()=>{if(P.hidden)leap('hang')});P.crouch=false;$('crouch').classList.remove('on');const h=nearHide,f=[Math.sin(h.rot),Math.cos(h.rot)];P.hidden=Object.assign({ox:P.x,oz:P.z},h);P.x=cx(h.c)+f[0]*.45;P.z=cx(h.r)+f[1]*.45;P.yaw=h.rot+PI;if(keys>1&&!closetUsed&&h.kind==='C'&&Math.random()<.6){closetUsed=true;later(2.2,()=>{if(P.hidden){flashFace=.45;breathe(1,.9);scream();vib([200])}})}P.pitch=h.kind==='C'?.14:.05;creak(.09);stickId=null;move={x:0,y:0};$('stick').hidden=true}
-if(t.kind==='door'){const d=t.d;if(d.open&&Math.abs(P.z-cx(d.r))<.5&&cell(P.x)===d.c)say('اول از چارچوب بیا کنار',1.5);else{swing(d.c,d.r,!d.open);if(d.open){if(!firstDoor){firstDoor=true;later(.45,()=>leap('girl',true))}else if(Math.random()<.18)later(.4,()=>leap())}if(!d.open&&!peace&&askT<=0&&Math.random()<.35){askT=40;later(1.2,()=>voice(8,.9))}}}
+if(t.kind==='door'){const d=t.d;if(d.open&&Math.abs(P.z-cx(d.r))<.5&&cell(P.x)===d.c)say('اول از چارچوب بیا کنار',1.5);else{swing(d.c,d.r,!d.open);if(d.open){if(!firstDoor&&!calm()){firstDoor=true;later(.45,()=>leap('girl',true))}else if(Math.random()<.18)later(.4,()=>leap())}if(!d.open&&!peace&&askT<=0&&Math.random()<.35){askT=40;later(1.2,()=>voice(8,.9))}}}
 
 if(t.kind==='drawer'){const d=t.d;d.open=true;creak(.08);if(d.has==='bat'){P.battery=Math.min(100,P.battery+45);tone(500,1100,.25,.2,'triangle');say('یک باتری')}else if(d.has==='note')read(1);else if(d.has==='fright'&&!peace){later(.25,()=>{slam();leap(null,true)})}else say('خالی است',1.2);d.has=''}
 if(t.kind==='safe'){typed='';showDigits();open('safeBox')}
@@ -482,8 +506,8 @@ if(P.light)P.battery=Math.max(0,P.battery-dt*.5);
 for(const i of items)if(!i.taken){if(i.kind==='doll')i.g.rotation.y=Math.atan2(P.x-i.g.position.x,P.z-i.g.position.z);else i.g.rotation.y+=dt*2;i.g.position.y=.95+Math.sin(time*2.4)*.06;if(!P.hidden&&Math.hypot(i.g.position.x-P.x,i.g.position.z-P.z)<1)take(i)}
 {const c=cell(P.x),r=cell(P.z);if(isStair(c,r)){const to=c===9&&P.z<21?1:c===9+OFF&&P.z>21?-1:0;if(to){P.x+=to*OFF*S;say(to>0?'طبقه بالا':'طبقه پایین',1.5);creak(.14);if(Math.random()<.45)later(2.2,()=>leap())}}}
 if(Math.hypot(P.x-cx(11),P.z-cx(1))<1.3){if(keys>=3)escape();else if(msgT<=0)say('قفل است. '+fa(3-keys)+' کلید دیگر لازم است',1.5)}
-if(!running)return;extras(dt);if(M.on)creatureThink(dt);else think(dt);if(!running)return;
-if((eventT-=dt)<0){eventT=rnd(11,22)-keys*2;randomEvent()}
+if(!running)return;extras(dt);mind(dt);if(M.on)creatureThink(dt);else think(dt);if(!running)return;
+if((eventT-=dt)<0){eventT=rnd(9,17)-keys*2;randomEvent()}
 if((cryT-=dt)<0){cryT=rnd(13,24);if(E.state!=='chase'&&E.state!=='crawl'){const far=E.state==='sleep',d2=herDist();play('cry',{v:far?.3:clamp(1.2-d2/16,.12,1),pan:far?rnd(-1,1):panTo(E.x,E.z),off:rnd(0,20),dur:rnd(5,8),fade:1.2})}}
 /* the heart */
 const d=M.on?Math.hypot(M.x-P.x,M.z-P.z):E.state==='sleep'?30:herDist(),fear=clamp(1-d/14,0,1);if((beatT-=dt)<0){beatT=E.state==='chase'?.42:1.35-fear*.9;if(fear>.12||E.state==='chase'||P.hidden)beat(E.state==='chase'?.9:.2+fear*.7);if(E.linger>0&&Math.random()<.5)breathe(.6,panTo(E.x,E.z))}
@@ -502,9 +526,9 @@ let ratio=1.1;applySet();
 let last=performance.now();
 function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){if(running)update(dt);else{for(const t of timers)t.t-=dt}if(msgT>0){msgT-=dt;if(msgT<=0)$('msg').style.opacity=0}if(flashFace>0&&scareT<=0){flashFace-=dt;const c=$('scare'),g=c.getContext('2d');c.hidden=flashFace<=0;const w=c.width=innerWidth,h=c.height=innerHeight,k=h/640*1.25;c.style.background='transparent';g.translate(w*.78+rnd(-9,9),h/2+rnd(-9,9));g.rotate(-.3);g.scale(k,k);g.drawImage(SCREAM,-256,-320)}if(introT>=0&&(introT+=dt)>7)startGame();if(scareT>0)drawScare(dt);else if(houseReady&&!running&&(introT>=0||!$('menu').hidden))drawOutside(dt);else{draw(dt);jumpCD-=dt;drawJump(dt)}}requestAnimationFrame(loop)}
 window.pauseGame=()=>{paused=true;AC&&AC.suspend()};window.resumeGame=()=>{if(['pause','reader','safeBox'].some(i=>!$(i).hidden))return;paused=false;last=performance.now();AC&&AC.resume()};
-function startGame(){introT=-1;$('skip').hidden=true;reset();$('menu').hidden=true;$('hud').hidden=false;running=true;say('سه کلید را پیدا کن. یکی در صندوقِ طبقه بالاست.',4.5);creak(.2);later(2,slam);later(9,()=>{if(E.state==='sleep'){knock(.8);later(2,()=>voice(5,.6))}});later(45,()=>{if(E.state==='sleep'&&running){wake();say('صدای پا…',2)}})};
+function startGame(){introT=-1;$('skip').hidden=true;reset();$('menu').hidden=true;$('hud').hidden=false;running=true;say('سه کلید را پیدا کن. یکی در صندوقِ طبقه بالاست.',4.5);creak(.2);later(2,slam);later(9,()=>{if(E.state==='sleep'){knock(.8);later(2,()=>voice(5,.6))}});later(80,()=>{if(E.state==='sleep'&&running){wake();say('صدای پا…',2)}})};
 $('play').onclick=()=>{audio();$('menu').hidden=true;if(!houseReady){startGame();return}introT=0;yard&&(yard.visible=false);$('skip').hidden=false;creak(.2)};
 $('skip').addEventListener('pointerdown',e=>{e.preventDefault();if(introT>.4)startGame()});
 reset();requestAnimationFrame(loop);
-window.T={leap,child,wheel,lullaby,kid,chair,DOORS,drawers,spotsUse,read,swing,findUse,LAND,stairY,get code(){return code},get keys(){return keys},get peace(){return peace},M,creature,her,monster,SND,crawl,inYourFace,P,E,map:MAP,free,path,items,take,appear,wake,caught,start:()=>$('play').click()};
+window.T={chair2,watch,creepChair,openAlone,hush,calm,mind:()=>({watcher,followT,creepT}),skipTime:t=>time=t,leap,child,wheel,lullaby,kid,chair,DOORS,drawers,spotsUse,read,swing,findUse,LAND,stairY,get code(){return code},get keys(){return keys},get peace(){return peace},M,creature,her,monster,SND,crawl,inYourFace,P,E,map:MAP,free,path,items,take,appear,wake,caught,start:()=>$('play').click()};
 </script></body></html>
