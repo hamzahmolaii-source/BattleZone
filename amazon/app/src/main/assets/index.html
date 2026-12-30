@@ -85,6 +85,10 @@ const M={ground:lam({map:groundT}),bark:lam({map:barkT}),stone:lam({map:stoneT})
 function mesh(geo,mat,x=0,y=0,z=0,parent=scene){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);parent.add(m);return m}
 const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d),cyl=(a,b,h,s=8,open=false)=>new THREE.CylinderGeometry(a,b,h,s,1,open),ball=(r,s=10)=>new THREE.SphereGeometry(r,s,s);
 
+/* relief in the surfaces, from the same drawings */
+for(const[m,t,k]of[[M.ground,groundT,.09],[M.bark,barkT,.07],[M.stone,stoneT,.08]]){m.bumpMap=t;m.bumpScale=k}
+M.ground.shininess=22;M.ground.specular.setHex(0x26302c);M.broad.shininess=M.fern.shininess=25;M.broad.specular.setHex(0x223322);M.fern.specular.setHex(0x223322);
+
 /* ---------- places ---------- */
 const PLANE={x:0,z:22},TEMPLE={x:-48,z:-58},VILLAGE={x:52,z:12},BOAT={x:30,z:RIVER_Z-6};
 const clear=(x,z,extra=0)=>[[PLANE,9],[TEMPLE,15],[VILLAGE,11],[BOAT,7]].every(([p,r])=>Math.hypot(x-p.x,z-p.z)>r+extra)&&Math.abs(z-RIVER_Z)>RIVER_W+1+extra;
@@ -100,7 +104,7 @@ const CH=24,chunks=[];
 (function jungle(){
  mesh(new THREE.PlaneGeometry(240,240,96,96).rotateX(-Math.PI/2),M.ground);
  const water=mesh(new THREE.PlaneGeometry(220,RIVER_W*2,60,4).rotateX(-Math.PI/2),M.water,0,.04,RIVER_Z);water.name='water';
- const trunk=cyl(.26,.42,11,8,true).translate(0,5.5,0),root=box(.12,1.1,1).translate(0,.3,.62),
+ const trunk=cyl(.26,.42,11,8,true).translate(0,5.5,0),root=new THREE.ConeGeometry(.24,1.3,6,1,true).scale(.55,1,1).rotateX(1.95).translate(0,.3,.72),
   crown=new THREE.PlaneGeometry(6,6),plant=new THREE.PlaneGeometry(1.8,1.8).translate(0,.86,0),vine=new THREE.PlaneGeometry(.8,4.5);
  const kinds={trunk:[trunk,M.bark],root:[root,M.bark],crown:[crown,M.canopy],fern:[plant,M.fern],broad:[plant,M.broad],vine:[vine,M.vine]};
  const lists=new Map(),o=new THREE.Object3D();
@@ -324,6 +328,35 @@ function take(it){items.splice(items.indexOf(it),1);scene.remove(it.g);S.get();
   if(it.temple)later(9,()=>{if(running&&showLady('far')){E.mode='chase';E.lady=14;say('معبد بیدار شد. فرار کن!',3)}})}}
 function duck(){if(!ambGain)return;const t=AC.currentTime,g=ambGain.gain;g.cancelScheduledValues(t);g.setTargetAtTime(0,t,.15);g.setTargetAtTime(1,t+3,.6)}
 
+/* ---------- weather and air: rain, lightning, mist, fireflies, the moon ---------- */
+function points(n,size,color,opacity,map,spread){const g=new THREE.BufferGeometry(),a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=rnd(-spread,spread);a[i*3+1]=rnd(0,7);a[i*3+2]=rnd(-spread,spread)}g.setAttribute('position',new THREE.BufferAttribute(a,3));
+ const p=new THREE.Points(g,new THREE.PointsMaterial({size,color,transparent:true,opacity,map:map||null,depthWrite:false}));p.frustumCulled=false;scene.add(p);return p}
+const soft=tex(64,64,g=>{const r=g.createRadialGradient(32,32,0,32,32,32);r.addColorStop(0,'#ffff');r.addColorStop(1,'#fff0');g.fillStyle=r;g.fillRect(0,0,64,64)});
+const flies=points(70,.09,0xd8ff60,.9,soft,18),mist=[];
+{const mm=new THREE.SpriteMaterial({map:soft,color:0x8fa8a0,transparent:true,opacity:.09,depthWrite:false});for(let i=0;i<34;i++){const m=new THREE.Sprite(mm);m.scale.set(rnd(7,12),rnd(1.4,2.6),1);m.position.set(rnd(-20,20),rnd(.25,.9),rnd(-20,20));scene.add(m);mist.push(m)}}
+const DROPS=650,rainG=new THREE.BufferGeometry(),rainP=new Float32Array(DROPS*6);
+for(let i=0;i<DROPS;i++){const x=rnd(-11,11),y=rnd(0,9),z=rnd(-11,11);rainP.set([x,y,z,x+.03,y+.45,z],i*6)}rainG.setAttribute('position',new THREE.BufferAttribute(rainP,3));
+const rain=new THREE.LineSegments(rainG,new THREE.LineBasicMaterial({color:0x9fb4c8,transparent:true,opacity:.28}));rain.frustumCulled=false;rain.visible=false;scene.add(rain);
+const moonS=new THREE.Sprite(new THREE.SpriteMaterial({map:soft,color:0xcfe0ff,fog:false,depthWrite:false}));moonS.scale.set(9,9,1);scene.add(moonS);
+const W={rain:0,t:25,wet:false,bolt:0,boltT:12,gain:null};
+function rainSound(){if(!AC||W.gain)return;const s=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseBuf;s.loop=true;f.type='highpass';f.frequency.value=1500;g.gain.value=0;s.connect(f);f.connect(g);g.connect(master);s.start();W.gain=g}
+function thunder(){const p=rnd(-.7,.7),d=rnd(.3,1.6);hiss(3000,.25,.5,p,'highpass',1,d);hiss(130,3.5,1.2,p,'lowpass',1,d);tone(60,28,3,.6,'sine',p,d,.08)}
+function lightning(){W.bolt=.42;thunder();
+ // now and then the flash shows someone standing very near
+ if(running&&!lady.visible&&!E.st&&Math.random()<.35){const q=spot(5,8,'front');if(q){lady.position.set(q.x,0,q.z);lady.visible=true;E.lady=.5;E.mode='flash';E.seen=-9}}}
+function weather(dt){
+ if(running){W.t-=dt;if(W.t<=0){W.wet=!W.wet;W.t=W.wet?rnd(45,80):rnd(30,60)}W.boltT-=dt;if(W.boltT<=0){W.boltT=W.wet?rnd(9,22):rnd(35,70);lightning()}}
+ W.rain=clamp(W.rain+(W.wet?dt:-dt)*.18,0,1);rainSound();if(W.gain)W.gain.gain.value=running?W.rain*.16:0;
+ rain.visible=W.rain>.02;rain.material.opacity=.28*W.rain;rain.position.set(P.x,0,P.z);
+ if(rain.visible){for(let i=0;i<DROPS;i++){const k=i*6;let y=rainP[k+1]-13*dt;if(y<0)y+=9;rainP[k+1]=y;rainP[k+4]=y+.45}rainG.attributes.position.needsUpdate=true}
+ const a=flies.geometry.attributes.position.array;for(let i=0;i<a.length;i+=3){a[i]+=Math.sin(time*.9+i)*dt*.35;a[i+1]+=Math.cos(time*1.3+i*2)*dt*.22;a[i+1]=clamp(a[i+1],.3,3);
+  if(a[i]-P.x>18)a[i]-=36;else if(a[i]-P.x<-18)a[i]+=36;if(a[i+2]-P.z>18)a[i+2]-=36;else if(a[i+2]-P.z<-18)a[i+2]+=36}
+ flies.geometry.attributes.position.needsUpdate=true;flies.material.opacity=(1-W.rain)*(.55+Math.sin(time*3)*.35);
+ for(const m of mist){const q=m.position;q.x+=dt*.25;if(q.x-P.x>20)q.x-=40;else if(q.x-P.x<-20)q.x+=40;if(q.z-P.z>20)q.z-=40;else if(q.z-P.z<-20)q.z+=40}
+ moonS.position.set(P.x+22,34,P.z-60);
+ if(W.bolt>0){W.bolt-=dt;const on=W.bolt>.3||(W.bolt<.2&&W.bolt>.08);if(on){hemi.intensity=2.4;hemi.color.setHex(0xbfd4ff);sky.setHex(0x52677f);scene.background.copy(sky);scene.fog.color.copy(sky);scene.fog.density=.03;return}}
+ hemi.color.setHex(0x5570a0)}
+
 /* ---------- day, night, goal ---------- */
 const DAY=150,DUSK=new THREE.Color(0x1b2a26),NIGHT=new THREE.Color(0x01040a),sky=new THREE.Color();
 const nightness=()=>{const t=(time+DAY*.55)%(DAY*2);return clamp(t<DAY?(t-DAY*.55)/(DAY*.45):t<DAY*1.8?1:(DAY*2-t)/(DAY*.2),0,1)};
@@ -343,7 +376,7 @@ function setup(){
  for(const[x,z]of[[-8,0],[35,20],[-40,-48],[14,-26],[-22,28],[46,-24]]){const o=snake();o.g.position.set(x,0,z);o.g.rotation.y=rnd(0,6);ani.snakes.push({o,ph:rnd(0,6),cd:0})}
  for(const x of[-30,0,24,52]){const o=croc();o.g.position.set(x,0,RIVER_Z+rnd(-2,2));ani.crocs.push({o,cd:0,ph:rnd(0,6),hp:4})}
  Object.assign(P,{x:0,z:17,yaw:Math.PI,pitch:0,hp:100,bat:100,light:true,meds:0,arrows:0,knife:false,bow:false,radio:0,cd:0});
- time=0;timers=[];black=1;flick=0;shake=0;won=false;knifeM.visible=false;lady.visible=stalker.visible=face.visible=E.eyes.visible=false;if(jag.o)jag.o.g.visible=false;jag.on=false;for(const b of bats)b.visible=false;
+ time=0;timers=[];Object.assign(W,{rain:0,t:35,wet:false,bolt:0,boltT:7});black=1;flick=0;shake=0;won=false;knifeM.visible=false;lady.visible=stalker.visible=face.visible=E.eyes.visible=false;if(jag.o)jag.o.g.visible=false;jag.on=false;for(const b of bats)b.visible=false;
  Object.assign(E,{lady:0,st:false,stCD:70,face:0,eventT:2.5,jagT:30,rescue:0,eyesT:0,jumped:false});
 }
 function start(){audio();setup();running=true;paused=false;$('menu').hidden=$('pmenu').hidden=true;$('pad').hidden=$('hud').hidden=$('goal').hidden=$('dot').hidden=false;
@@ -402,16 +435,16 @@ function render(dt){
  glow.intensity=face.visible?1.1:.25;glow.color.setHex(face.visible?0xffd8d0:0x8090a0);glow.position.set(0,face.visible?-.35:0,0);
  const weak=P.bat<15?(P.bat<=0?0:.35+Math.random()*.4):1;
  torch.intensity=face.visible?2.2:P.light?1.8*weak*(flick>0?(Math.random()<.55?.05:.8):1):0;
- const k=Math.max(0,shake)*.12;camera.position.set(P.x+rnd(-k,k),1.62+Math.sin(time*7)*(Math.hypot(move.x,move.y)>.1?.035:0)+rnd(-k,k),P.z);camera.rotation.set(P.pitch,P.yaw,0);
+ const k=Math.max(0,shake)*.12;camera.position.set(P.x+rnd(-k,k),1.62+Math.sin(time*7)*(Math.hypot(move.x,move.y)>.1?.035:0)+rnd(-k,k),P.z);const walking=Math.hypot(move.x,move.y)>.1;camera.rotation.set(P.pitch+Math.sin(performance.now()*.0022)*(P.hp<50?.012:.004),P.yaw,walking?Math.sin(time*3.5)*.006:0);
  if(swing>0){swing-=dt;knifeM.rotation.x=-.6-Math.sin((.28-swing)/.28*Math.PI)*1.4}else knifeM.rotation.x=-.6;knifeM.visible=P.knife&&running;
  for(const b of bats)if(b.visible){b.position.z+=b.userData.v*dt;b.children.forEach((w,i)=>w.rotation.y=Math.sin(performance.now()*.04)*(i?-.9:.9));if(b.position.z>0)b.visible=false}
  for(const d of window.dolls)d.rotation.z=Math.sin(time*1.4+d.userData.swing)*.12;
  for(const c of chunks)c.visible=Math.hypot(c.userData.x-P.x,c.userData.z-P.z)<46;
- daylight();renderer.render(scene,camera);
+ daylight();weather(dt);renderer.render(scene,camera);
  if(dead)face.visible=true;
 }
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){if(running)update(dt);else for(let i=timers.length-1;i>=0;i--){const t=timers[i];if(t&&(t.t-=dt)<=0){timers.splice(i,1);t.f()}}render(dt)}requestAnimationFrame(frame)}
 setup();black=0;P.yaw=Math.PI;P.z=15;requestAnimationFrame(frame);
-window.T={P,E,items,jag,ani,lady,stalker,face,start,take,newJaguar,showLady,startStalker,scareFace,attack,die,win,update,skip:t=>time=t,get running(){return running}};
+window.T={W,lightning,P,E,items,jag,ani,lady,stalker,face,start,take,newJaguar,showLady,startStalker,scareFace,attack,die,win,update,skip:t=>time=t,get running(){return running}};
 </script></body></html>
