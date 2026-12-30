@@ -6,8 +6,8 @@ android {
         applicationId "ir.hamzah.amazon"
         minSdk 24
         targetSdk 34
-        versionCode 10
-        versionName "1.1"
+        versionCode 11
+        versionName "2.0"
     }
     if (project.hasProperty("keystore")) {
         signingConfigs {

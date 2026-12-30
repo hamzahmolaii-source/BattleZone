@@ -43,6 +43,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
  <p id="story">هواپیمای کوچکت وسط جنگلی سقوط کرد که هیچ‌کس از آن برنگشته.<br>سه تکه‌ی بی‌سیم را پیدا کن و زنده بمان.<br>اگر چیزی فقط وقتی نگاهش نمی‌کنی تکان می‌خورد... <b>چشم برندار.</b></p>
  <button id="play" disabled>در حال بارگذاری…</button>
  <p style="font-size:12px;opacity:.6">با هدفون و در اتاق تاریک بازی کن</p>
+ <p style="font-size:9px;opacity:.4;direction:ltr;max-width:640px">3D (CC-BY 4.0): Jaguar – Андрей · Jungle Tree – kirsula228, kobaltsecond · Tree GN – TechArtBGN · Ancient Temple – Elin · Plane crashed – denj666 · Snake – Imagigoo. Nile Crocodile Swimming – Monster (CC-BY-NC-ND 4.0). Sound – soundreality.</p>
 </div>
 <div class="screen" id="pmenu" hidden><h1>توقف</h1><button id="resume">ادامه</button><button id="restart">از اول</button></div>
 <script src="three.min.js"></script>
@@ -107,10 +108,11 @@ const CH=24,chunks=[];
  const trunk=cyl(.26,.42,11,8,true).translate(0,5.5,0),root=new THREE.ConeGeometry(.24,1.3,6,1,true).scale(.55,1,1).rotateX(1.95).translate(0,.3,.72),
   crown=new THREE.PlaneGeometry(6,6),plant=new THREE.PlaneGeometry(1.8,1.8).translate(0,.86,0),vine=new THREE.PlaneGeometry(.8,4.5);
  const kinds={trunk:[trunk,M.bark],root:[root,M.bark],crown:[crown,M.canopy],fern:[plant,M.fern],broad:[plant,M.broad],vine:[vine,M.vine]};
- const lists=new Map(),o=new THREE.Object3D();
+ const lists=new Map(),o=new THREE.Object3D(),trees=[];window.trees=trees;
  function put(kind,x,y,z,rx,ry,rz,s,sy){const k=Math.floor(x/CH)+','+Math.floor(z/CH);if(!lists.has(k))lists.set(k,{});const l=lists.get(k);(l[kind]||(l[kind]=[])).push([x,y,z,rx,ry,rz,s,sy||s])}
  for(let x=-R-8;x<R+8;x+=4.6)for(let z=-R-8;z<R+8;z+=4.6){const px=x+rnd(-1.8,1.8),pz=z+rnd(-1.8,1.8);
-  if(clear(px,pz)&&Math.random()<.78){const s=rnd(.7,1.5);put('trunk',px,0,pz,rnd(-.04,.04),rnd(0,6),rnd(-.04,.04),s,rnd(.8,1.25));block(px,pz,.42*s);
+  if(clear(px,pz)&&Math.random()<.78){const s=rnd(.7,1.5);
+   if(Math.hypot(px,pz)<R&&!trees.some(t=>Math.hypot(t.x-px,t.z-pz)<13)){trees.push({x:px,z:pz});block(px,pz,.8);continue}put('trunk',px,0,pz,rnd(-.04,.04),rnd(0,6),rnd(-.04,.04),s,rnd(.8,1.25));block(px,pz,.42*s);
    for(let i=0;i<3;i++)put('root',px,0,pz,0,i*2.1+rnd(-.4,.4),0,s);
    for(let i=0;i<4;i++)put('crown',px+rnd(-2,2),rnd(6,11),pz+rnd(-2,2),rnd(-1.6,-.6),rnd(0,6),rnd(0,6),rnd(.7,1.3));
    if(Math.random()<.35)put('vine',px+rnd(-1.6,1.6),rnd(4,6),pz+rnd(-1.6,1.6),0,rnd(0,3),0,rnd(.8,1.3))}
@@ -123,20 +125,12 @@ const CH=24,chunks=[];
 
 /* ---------- landmarks ---------- */
 (function landmarks(){
- // the wrecked plane
- const p=new THREE.Group();p.position.set(PLANE.x,0,PLANE.z+3.5);p.rotation.y=.5;scene.add(p);
- const body=mesh(cyl(1.1,.8,6,14,true),M.metal,0,1,0,p);body.rotation.z=Math.PI/2+.07;
- const nose=mesh(ball(1.1,14),M.metal,-3,1.2,0,p);nose.scale.set(1.2,1,1);
- const w=mesh(box(1.5,.12,5),M.metal,-.5,1.5,3,p);w.rotation.x=.22;const w2=mesh(box(1.5,.12,4),M.metal,2,.1,-4.5,p);w2.rotation.y=.8;
- mesh(box(.9,1.8,.12),M.red,3.1,2.2,0,p).rotation.z=-.35;mesh(box(6,.14,.02),M.red,0,1.3,1.02,p);
- for(let i=-3;i<=3;i+=1.5)block(PLANE.x+Math.cos(.5)*i,PLANE.z+3.5-Math.sin(.5)*i,1.15);
- // the cursed temple: stepped stone with an open front
- const t=new THREE.Group();t.position.set(TEMPLE.x,0,TEMPLE.z);scene.add(t);
- const wall=(x,z,w,d,h=3.6)=>{mesh(box(w,h,d),M.stone,x,h/2,z,t);const n=Math.ceil(Math.max(w,d)/1.2);for(let i=0;i<=n;i++){const a=i/n-.5;block(TEMPLE.x+x+(w>d?a*(w-1):0),TEMPLE.z+z+(w>d?0:a*(d-1)),Math.min(w,d)/2+.15)}};
- wall(0,-6,13,1.2);wall(-6,0,1.2,11);wall(6,0,1.2,11);wall(-4,6,5,1.2);wall(4,6,5,1.2);
- for(let i=0;i<3;i++)mesh(box(13.6-i*3.4,1,13.6-i*3.4),M.stone,0,4.1+i,0,t);
- for(const s of[-1,1]){mesh(cyl(.45,.55,4.4),M.stone,s*2,2.2,7,t);block(TEMPLE.x+s*2,TEMPLE.z+7,.55);const skull=mesh(ball(.32),lam({color:0xbdb59c}),s*2,4.7,7,t);for(const e of[-.11,.11])mesh(ball(.07,6),new THREE.MeshBasicMaterial({color:0xff2200}),e,.03,.28,skull)}
- mesh(box(1.6,1,1.6),M.stone,0,.5,-3,t);block(TEMPLE.x,TEMPLE.z-3,1);
+ // the wrecked plane (model added when loaded)
+ for(let i=-4;i<=4;i+=2)block(PLANE.x+Math.cos(.5)*i,PLANE.z+4.5-Math.sin(.5)*i,1.3);
+ // the cursed temple (model added when loaded): walls and the idol
+ for(let z=-11;z<=4;z+=1.5)for(const x of[-4.6,4.6])block(TEMPLE.x+x,TEMPLE.z+z,.9);
+ for(const x of[-3,0,3])block(TEMPLE.x+x,TEMPLE.z-11,1.6);
+ block(TEMPLE.x,TEMPLE.z+4.8,2.4);
  // abandoned village: broken huts and dolls hanging from a line
  const hut=(x,z,a)=>{const h=new THREE.Group();h.position.set(VILLAGE.x+x,0,VILLAGE.z+z);h.rotation.y=a;scene.add(h);for(const[px,pz]of[[-1.6,-1.6],[1.6,-1.6],[-1.6,1.6],[1.6,1.6]]){mesh(cyl(.11,.14,2.6,6),M.wood,px,1.3,pz,h);const c=Math.cos(a),s=Math.sin(a);block(h.position.x+px*c+pz*s,h.position.z-px*s+pz*c,.2)}
   const roof=mesh(new THREE.ConeGeometry(3.2,1.8,4,1,true),lam({color:0x6b5a2c,side:THREE.DoubleSide}),0,3.4,0,h);roof.rotation.y=.79;roof.rotation.z=rnd(-.12,.12);mesh(box(3.2,.12,.12),M.wood,0,1,-1.6,h)};
@@ -167,9 +161,9 @@ function audio(){if(AC){AC.resume();return}AC=new(window.AudioContext||window.we
  noiseBuf=AC.createBuffer(1,AC.sampleRate*3,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
  ambGain=AC.createGain();ambGain.connect(master);
  // wind in the leaves and a wall of insects
- for(const[type,f,q,v]of[['lowpass',420,.5,.16],['bandpass',4200,9,.035],['bandpass',6100,14,.02]]){const s=AC.createBufferSource(),fl=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseBuf;s.loop=true;s.playbackRate.value=rnd(.9,1.1);fl.type=type;fl.frequency.value=f;fl.Q.value=q;g.gain.value=v;s.connect(fl);fl.connect(g);g.connect(ambGain);s.start(0,rnd(0,2));
+ for(const[type,f,q,v]of[['lowpass',420,.5,.16],['bandpass',4200,9,.012]]){const s=AC.createBufferSource(),fl=AC.createBiquadFilter(),g=AC.createGain();s.buffer=noiseBuf;s.loop=true;s.playbackRate.value=rnd(.9,1.1);fl.type=type;fl.frequency.value=f;fl.Q.value=q;g.gain.value=v;s.connect(fl);fl.connect(g);g.connect(ambGain);s.start(0,rnd(0,2));
   if(f>1000){const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=rnd(5,13);lg.gain.value=v*.9;l.connect(lg);lg.connect(g.gain);l.start()}}
- load()}
+ load();fetch('jungle.mp3').then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(b=>{const s=AC.createBufferSource(),g=AC.createGain();s.buffer=b;s.loop=true;g.gain.value=.75;s.connect(g);g.connect(ambGain);s.start()}).catch(e=>console.warn(e))}
 async function load(){try{const buf=await(await fetch('sounds.bin')).arrayBuffer(),n=new DataView(buf).getUint32(0,true),table=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,n)));
  for(const[k,[o,l]]of Object.entries(table))SND[k]=await AC.decodeAudioData(buf.slice(4+n+o,4+n+o+l));SND.heartLoop=play('heart',{v:0,loop:true,dry:true})}catch(e){console.warn('sounds',e)}
  for(let i=1;i<=7;i++)try{const r=await fetch('v'+i+'.mp3');if(r.ok)voices[i]=await AC.decodeAudioData(await r.arrayBuffer())}catch(e){}}
@@ -202,25 +196,60 @@ const vib=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 /* ---------- creatures ---------- */
 function eyes(parent,x,y,z,col,r=.035){const m=new THREE.MeshBasicMaterial({color:col,fog:false});for(const s of[-x,x])mesh(ball(r,6),m,s,y,z,parent)}
 const furT=tex(256,128,(g,w,h)=>{g.fillStyle='#9a6d26';g.fillRect(0,0,w,h);for(let i=0;i<75;i++){const x=rnd(0,w),y=rnd(0,h);g.strokeStyle='#140d06';g.lineWidth=rnd(3,5);g.beginPath();g.arc(x,y,rnd(4,9),rnd(0,2),rnd(3.5,6));g.stroke();g.fillStyle='#5a3c14';g.beginPath();g.arc(x,y,2.5,0,7);g.fill()}});
-function jaguar(){const g=new THREE.Group(),fur=lam({map:furT}),legs=[];
- const body=mesh(ball(.5,14),fur,0,.68,0,g);body.scale.set(.72,.75,1.55);const chest=mesh(ball(.36,12),fur,0,.72,.52,g);
- const head=mesh(ball(.25,12),fur,0,.93,.92,g);head.scale.set(1,.9,1);mesh(ball(.13,10),lam({color:0xb89a6a}),0,-.07,.2,head);
- for(const s of[-.15,.15])mesh(new THREE.ConeGeometry(.07,.14,6),fur,s,.23,0,head);eyes(head,.1,.05,.22,0xd8ff30);
- for(const s of[-.05,.05])mesh(new THREE.ConeGeometry(.022,.09,5),lam({color:0xeee8d0}),s,-.17,.25,head).rotation.x=Math.PI;
- for(const[x,z]of[[-.24,.55],[.24,.55],[-.24,-.55],[.24,-.55]]){const l=new THREE.Group();l.position.set(x,.65,z);g.add(l);mesh(cyl(.11,.075,.65,7),fur,0,-.32,0,l);legs.push(l)}
- let t=g;const tail=[];for(let i=0;i<6;i++){const j=new THREE.Group();j.position.set(0,i?0:.75,i?-.2:-.72);t.add(j);mesh(cyl(.05,.055,.24,6),fur,0,0,-.1,j).rotation.x=Math.PI/2;j.rotation.x=i<3?-.25:.3;t=j;tail.push(j)}
- scene.add(g);return{g,legs,tail}}
-function snake(){const g=new THREE.Group(),skin=lam({color:0x4f5a20,shininess:30}),seg=[];for(let i=0;i<18;i++)seg.push(mesh(ball(i?.11-i*.004:.15,8),skin,0,.1,-i*.14,g));eyes(seg[0],.07,.06,.1,0xff3010,.022);scene.add(g);return{g,seg}}
-function croc(){const g=new THREE.Group(),s=lam({color:0x26361c});mesh(box(.8,.32,2),s,0,.18,0,g);const jaw=mesh(box(.5,.14,.95),s,0,.26,1.4,g);mesh(box(.46,.1,.9),s,0,.1,1.4,g);const tail=mesh(new THREE.ConeGeometry(.3,1.6,6),s,0,.18,-1.75,g);tail.rotation.x=-Math.PI/2;for(let i=-4;i<5;i++)mesh(new THREE.ConeGeometry(.07,.16,4),s,0,.4,i*.22,g);eyes(g,.19,.42,1,0xffa000,.05);scene.add(g);return{g,jaw}}
+function jaguar(){const g=new THREE.Group(),rig={g,legs:[],tail:null};if(MODELS.jaguar){const m=MODELS.jaguar;g.add(m.node);rig.legs=m.legs;eyes(m.eyeHolder,.07,0,0,0xd8ff30,.028);g.add(m.eyeHolder)}scene.add(g);return rig}
+function snake(){const g=new THREE.Group();scene.add(g);return{g}}
+function croc(){const g=new THREE.Group();scene.add(g);return{g}}
 
 /* the two spirits come from the uploaded models */
 const lady=new THREE.Group(),stalker=new THREE.Group(),face=new THREE.Group();lady.visible=stalker.visible=false;scene.add(lady,stalker);camera.add(face);face.visible=false;
-let loaded=0;const ready=()=>{if(++loaded===2){$('play').disabled=false;$('play').textContent='ورود به جنگل'}};
+let loaded=0;const ready=()=>{loaded++;$('play').textContent='در حال بارگذاری… '+loaded+' از 10';if(loaded===10){$('play').disabled=false;$('play').textContent='ورود به جنگل'}};
 function stand(g,h,tint){const m=g.scene,b=new THREE.Box3().setFromObject(m),s=h/(b.max.y-b.min.y);m.scale.setScalar(s);m.position.set(-(b.min.x+b.max.x)/2*s,-b.min.y*s,-(b.min.z+b.max.z)/2*s);
  m.traverse(o=>{if(o.isMesh){const old=o.material;o.material=new THREE.MeshPhongMaterial({map:old.map,color:tint,emissive:0x111418,emissiveMap:old.map,shininess:3,side:THREE.DoubleSide});o.frustumCulled=false}});const w=new THREE.Group();w.add(m);return w}
 const loader=new THREE.GLTFLoader();
 loader.load('ghost.glb',g=>{const a=stand(g,2,0xbfd0dd);lady.add(a);const f=a.clone();f.position.set(0,-1.8,0);face.add(f);ready()},undefined,e=>{console.error(e);ready()});
 loader.load('monster.glb',g=>{stalker.add(stand(g,2.45,0x8a7a70));eyes(stalker,.09,2.22,.3,0xff1500,.028);ready()},undefined,e=>{console.error(e);ready()});
+
+/* ---------- real models ---------- */
+const MODELS={};
+function dress(root){root.traverse(o=>{if(!o.isMesh)return;const old=o.material,a=old.map;if(a)a.anisotropy=2;
+  o.material=new THREE.MeshPhongMaterial({map:a||null,color:a?0xffffff:old.color,shininess:8,specular:0x151515,side:THREE.DoubleSide,alphaTest:.4,emissive:0x070907,emissiveMap:a||null});if(o.isSkinnedMesh)o.frustumCulled=false});return root}
+const bonesOf=root=>{const l=[];root.traverse(o=>{if(o.isBone)l.push(o)});return l};
+const wpos=o=>o.getWorldPosition(new THREE.Vector3());
+function load3(file,done){loader.load(file,g=>{try{done(g)}catch(e){console.error(file,e)}ready()},undefined,e=>{console.error(e);ready()})}
+/* turn a rigged animal so its head looks along +z, give it the wanted length, stand it on the ground */
+function animal(g,length,head,tail,drop){const m=g.scene,wrap=new THREE.Group(),turn=new THREE.Group();turn.add(m);wrap.add(turn);wrap.updateMatrixWorld(true);
+ const h=wpos(head),t=wpos(tail),s=length/h.distanceTo(t);turn.rotation.y=-Math.atan2(h.x-t.x,h.z-t.z);wrap.scale.setScalar(s);wrap.updateMatrixWorld(true);
+ const c=wpos(head).add(wpos(tail)).multiplyScalar(.5);let low=1e9;for(const b of bonesOf(m))low=Math.min(low,wpos(b).y);turn.position.set(-c.x/s,(-low+drop/1)/s,-c.z/s);return wrap}
+load3('jaguar.glb',g=>{dress(g.scene);let sk;g.scene.traverse(o=>{if(o.isSkinnedMesh&&!sk)sk=o.skeleton});const B=sk.bones,by=n=>B.find(b=>b.name.endsWith(n));g.scene.updateMatrixWorld(true);
+ const node=animal(g,1.95,B[39],B[13],.06);node.updateMatrixWorld(true);
+ // swing each leg about the animal's side-to-side axis
+ const side=new THREE.Vector3(1,0,0);const legs=[27,32,3,8].map(i=>{const b=B[i],rest=b.quaternion.clone(),axis=side.clone().applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize(),q=new THREE.Quaternion();
+  return{rotation:{set x(v){b.quaternion.copy(rest).multiply(q.setFromAxisAngle(axis,v*.7))}}}});
+ const eyeHolder=new THREE.Group(),h=wpos(B[39]);eyeHolder.position.set(h.x,h.y+.03,h.z+.14);
+ MODELS.jaguar={node,legs,eyeHolder}});
+load3('croc.glb',g=>{dress(g.scene);const B=bonesOf(g.scene),f=n=>B.find(b=>b.name.includes(n));const mx=new THREE.AnimationMixer(g.scene);mx.clipAction(g.animations[0]).play();mx.update(0);g.scene.updateMatrixWorld(true);
+ const node=animal(g,4,f('HeadEnd'),f('Tail6'),-1.12);scene.add(node);node.visible=false;MODELS.croc={node,mx}});
+load3('snake.glb',g=>{dress(g.scene);const mx=new THREE.AnimationMixer(g.scene);mx.clipAction(g.animations[0]).play();mx.update(0);
+ const extra=[];g.scene.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton.bones.some(b=>b.name.startsWith('GLTF_created_1')||/_3\d$/.test(b.name)))extra.push(o)});for(const o of extra)o.parent.remove(o);
+ g.scene.updateMatrixWorld(true);const B=bonesOf(g.scene),f=n=>B.find(b=>b.name.startsWith(n));
+ const node=animal(g,2.1,f('BN_Head'),f('BN_Tail_0720'),.04);scene.add(node);node.visible=false;MODELS.snake={node,mx}});
+load3('plane.glb',g=>{dress(g.scene);const m=g.scene,b=new THREE.Box3().setFromObject(m),sz=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3()),s=11/Math.max(sz.x,sz.z);
+ m.position.set(-c.x,-b.min.y,-c.z);const w=new THREE.Group();w.add(m);w.scale.setScalar(s);w.position.set(PLANE.x,-.25,PLANE.z+4.5);w.rotation.set(.03,.5,.09);scene.add(w)});
+load3('temple.glb',g=>{const drop=[];g.scene.traverse(o=>{if(o.isMesh&&/Skybox|Logo|Surrounding|water/.test(o.name+o.material.name))drop.push(o)});for(const o of drop)o.parent.remove(o);dress(g.scene);
+ const w=new THREE.Group();w.add(g.scene);w.scale.setScalar(.45);w.position.set(TEMPLE.x,.45,TEMPLE.z);scene.add(w);const l=new THREE.PointLight(0x40ffd0,1.1,16);l.position.set(TEMPLE.x,3,TEMPLE.z-4);scene.add(l);
+ const l2=new THREE.PointLight(0xff8830,.9,13);l2.position.set(TEMPLE.x,3,TEMPLE.z+9);scene.add(l2);MODELS.temple={w,l,l2}});
+const heroes=[];
+let treeLoads=0;const TREE=[];
+['tree1.glb','tree2.glb','tree3.glb'].forEach((file,i)=>load3(file,g=>{dress(g.scene);const m=g.scene,b=new THREE.Box3().setFromObject(m),sz=b.getSize(new THREE.Vector3()),s=[12,14,10.5][i]/sz.y;
+ const trunk=[0,-.06,-.1][i];m.scale.setScalar(s);m.position.set(-(b.min.x+b.max.x)/2*s,i===0?-b.min.y*s:trunk,-(b.min.z+b.max.z)/2*s);const w=new THREE.Group();w.add(m);TREE[i]=w;
+ if(i===0)m.traverse(o=>{if(!o.isMesh||!o.material.map)return;const t=o.material.map;if(/bark/i.test(o.name)){const c=t.clone();c.wrapS=c.wrapT=THREE.RepeatWrapping;c.repeat.set(1,3);c.needsUpdate=true;M.bark.map=c;M.bark.bumpMap=c;M.bark.needsUpdate=true}else{M.canopy.map=t;M.canopy.needsUpdate=true}});
+ if(++treeLoads===3)trees.forEach((t,n)=>{const k=[0,0,1,0,2][n%5],c=TREE[k].clone();c.position.set(t.x,0,t.z);c.rotation.y=rnd(0,6.3);c.scale.setScalar(rnd(.85,1.2));c.visible=false;scene.add(c);heroes.push(c)})}));
+/* one snake and one crocodile model, moved to whichever is nearest */
+function puppets(dt){const near=list=>{let best=null,bd=1e9;for(const a of list){const d=Math.hypot(a.o.g.position.x-P.x,a.o.g.position.z-P.z);if(d<bd){bd=d;best=a}}return[best,bd]};
+ for(const[list,m,range,speed]of[[ani.snakes,MODELS.snake,30,.5],[ani.crocs,MODELS.croc,38,.7]]){if(!m)continue;const[a,d]=near(list);m.node.visible=!!a&&d<range;if(!m.node.visible)continue;
+  m.node.position.copy(a.o.g.position);m.node.rotation.set(0,a.o.g.rotation.y,a.dead?Math.PI:0);if(a.dead)m.node.position.y=.3;else m.mx.update(dt*(d<5?speed*2.4:speed))}
+ for(const h of heroes){const d=Math.hypot(h.position.x-P.x,h.position.z-P.z),ahead=looking(h.position.x,h.position.z,1.35)||d<9;h.visible=d<31&&ahead}
+ if(MODELS.temple){const d=dist(TEMPLE);MODELS.temple.w.visible=d<60}}
 
 /* ---------- game state ---------- */
 const P={x:0,z:18,yaw:0,pitch:0,hp:100,bat:100,light:true,meds:0,arrows:0,knife:false,bow:false,radio:0,cd:0};
@@ -269,15 +298,14 @@ function jagUpdate(dt){
  else if(jag.state==='charge'){v=6.2;if(d<1.5){hurt(28,'جگوار گلویت را گرفت.');jag.state='flee';jag.t=3;S.growl(0,.8)}else if(jag.t<=0){jag.state='stalk';jag.t=6}}
  else{v=7;tx=p.x*2-P.x;tz=p.z*2-P.z;if(jag.t<=0){if(jag.hp>0&&d<22){jag.state='stalk';jag.t=rnd(5,8);jag.a=Math.atan2(p.x-P.x,p.z-P.z)}else{jag.on=false;g.visible=false}}}
  const dx=tx-p.x,dz=tz-p.z,l=Math.hypot(dx,dz);if(l>.2){const s=Math.min(l,v*dt);p.x+=dx/l*s;p.z+=dz/l*s;push(p,.45);g.rotation.y=Math.atan2(dx,dz)}
- jag.phase=(jag.phase||0)+dt*v*2.6;jag.o.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(jag.phase+(i===0||i===3?0:Math.PI))*.6);jag.o.tail[0].rotation.y=Math.sin(jag.phase*.4)*.4;
+ jag.phase=(jag.phase||0)+dt*v*2.6;jag.o.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(jag.phase+(i===0||i===3?0:Math.PI))*.6);
 }
 function crawlers(dt){
  for(const s of ani.snakes){const p=s.o.g.position,d=Math.hypot(P.x-p.x,P.z-p.z);s.ph+=dt*(s.dead?0:4);
-  s.o.seg.forEach((m,i)=>{m.position.x=Math.sin(s.ph-i*.55)*.14*Math.min(1,i/3);m.position.y=i<3&&d<4&&!s.dead?.45-i*.14:.1});
-  if(s.dead||d>8)continue;s.cd-=dt;if(d<4){s.o.g.rotation.y=Math.atan2(P.x-p.x,P.z-p.z);if(!s.warned){s.warned=true;S.hissing(panOf(p.x,p.z));say('مار!',1.4)}if(s.cd<=0&&d<1.5){s.cd=2.5;S.hissing();hurt(16,'زهر مار کارت را ساخت.')}}else s.warned=false}
+    if(s.dead||d>8)continue;s.cd-=dt;if(d<4){s.o.g.rotation.y=Math.atan2(P.x-p.x,P.z-p.z);if(!s.warned){s.warned=true;S.hissing(panOf(p.x,p.z));say('مار!',1.4)}if(s.cd<=0&&d<1.5){s.cd=2.5;S.hissing();hurt(16,'زهر مار کارت را ساخت.')}}else s.warned=false}
  for(const c of ani.crocs){const g=c.o.g,p=g.position;if(c.dead)continue;const inW=Math.abs(P.z-RIVER_Z)<RIVER_W+1.5,d=Math.hypot(P.x-p.x,P.z-p.z);c.cd-=dt;
-  if(inW&&d<12){const s=Math.min(d-1.6,3.4*dt);if(s>0){p.x+=(P.x-p.x)/d*s;p.z+=(P.z-p.z)/d*s}p.z=clamp(p.z,RIVER_Z-RIVER_W,RIVER_Z+RIVER_W);g.rotation.y=Math.atan2(P.x-p.x,P.z-p.z);c.o.jaw.rotation.x=-Math.abs(Math.sin(time*5))*.5;
-   if(d<2.3&&c.cd<=0){c.cd=2.2;S.growl(0,.7);hurt(24,'تمساح تو را زیر آب کشید.')}}else{p.x+=Math.sin(time*.3+c.ph)*dt*.7;g.rotation.y=Math.cos(time*.3+c.ph)>0?Math.PI/2:-Math.PI/2;c.o.jaw.rotation.x=0}}
+  if(inW&&d<12){const s=Math.min(d-1.6,3.4*dt);if(s>0){p.x+=(P.x-p.x)/d*s;p.z+=(P.z-p.z)/d*s}p.z=clamp(p.z,RIVER_Z-RIVER_W,RIVER_Z+RIVER_W);g.rotation.y=Math.atan2(P.x-p.x,P.z-p.z);
+   if(d<2.3&&c.cd<=0){c.cd=2.2;S.growl(0,.7);hurt(24,'تمساح تو را زیر آب کشید.')}}else{p.x+=Math.sin(time*.3+c.ph)*dt*.7;g.rotation.y=Math.cos(time*.3+c.ph)>0?Math.PI/2:-Math.PI/2;}}
 }
 
 /* ---------- spirits ---------- */
@@ -370,8 +398,8 @@ function compass(){let best=null;for(const it of items)if(it.kind==='radio'&&(!b
 function setup(){
  for(const it of items.splice(0))scene.remove(it.g);for(const s of ani.snakes)scene.remove(s.o.g);for(const c of ani.crocs)scene.remove(c.o.g);for(const a of ani.arrows)scene.remove(a.m);ani.snakes=[];ani.crocs=[];ani.arrows=[];
  item('knife',1.6,19.5,.8);item('med',-2,20,.4);
- item('radio',TEMPLE.x,TEMPLE.z-3,1.35).temple=true;item('radio',VILLAGE.x,VILLAGE.z+1.5,.4);item('radio',BOAT.x,BOAT.z,.4);
- item('bow',VILLAGE.x-4,VILLAGE.z-3,.8);item('arrows',VILLAGE.x+4,VILLAGE.z-2,.6);item('arrows',-18,-8,.6);item('arrows',18,-20,.6);item('arrows',TEMPLE.x+3,TEMPLE.z,.6);
+ item('radio',TEMPLE.x,TEMPLE.z+8.4,.6).temple=true;item('radio',VILLAGE.x,VILLAGE.z+1.5,.4);item('radio',BOAT.x,BOAT.z,.4);
+ item('bow',VILLAGE.x-4,VILLAGE.z-3,.8);item('arrows',VILLAGE.x+4,VILLAGE.z-2,.6);item('arrows',-18,-8,.6);item('arrows',18,-20,.6);item('arrows',TEMPLE.x+6,TEMPLE.z+7,.6);
  for(const[x,z]of[[-14,4],[22,8],[-30,-24],[10,-52],[40,-12],[-44,30],[26,44]])item(Math.random()<.5?'med':'bat',x,z,.4);
  for(const[x,z]of[[-8,0],[35,20],[-40,-48],[14,-26],[-22,28],[46,-24]]){const o=snake();o.g.position.set(x,0,z);o.g.rotation.y=rnd(0,6);ani.snakes.push({o,ph:rnd(0,6),cd:0})}
  for(const x of[-30,0,24,52]){const o=croc();o.g.position.set(x,0,RIVER_Z+rnd(-2,2));ani.crocs.push({o,cd:0,ph:rnd(0,6),hp:4})}
@@ -440,11 +468,11 @@ function render(dt){
  for(const b of bats)if(b.visible){b.position.z+=b.userData.v*dt;b.children.forEach((w,i)=>w.rotation.y=Math.sin(performance.now()*.04)*(i?-.9:.9));if(b.position.z>0)b.visible=false}
  for(const d of window.dolls)d.rotation.z=Math.sin(time*1.4+d.userData.swing)*.12;
  for(const c of chunks)c.visible=Math.hypot(c.userData.x-P.x,c.userData.z-P.z)<46;
- daylight();weather(dt);renderer.render(scene,camera);
+ puppets(paused?0:dt);daylight();weather(dt);renderer.render(scene,camera);
  if(dead)face.visible=true;
 }
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused){if(running)update(dt);else for(let i=timers.length-1;i>=0;i--){const t=timers[i];if(t&&(t.t-=dt)<=0){timers.splice(i,1);t.f()}}render(dt)}requestAnimationFrame(frame)}
 setup();black=0;P.yaw=Math.PI;P.z=15;requestAnimationFrame(frame);
-window.T={W,lightning,P,E,items,jag,ani,lady,stalker,face,start,take,newJaguar,showLady,startStalker,scareFace,attack,die,win,update,skip:t=>time=t,get running(){return running}};
+window.T={W,lightning,MODELS,scene,camera,renderer,P,E,items,jag,ani,lady,stalker,face,start,take,newJaguar,showLady,startStalker,scareFace,attack,die,win,update,skip:t=>time=t,get running(){return running}};
 </script></body></html>
