@@ -1,0 +1,23 @@
+plugins { id "com.android.application" version "8.5.2" }
+android {
+    namespace "ir.hamzah.amazon"
+    compileSdk 34
+    defaultConfig {
+        applicationId "ir.hamzah.amazon"
+        minSdk 24
+        targetSdk 34
+        versionCode 9
+        versionName "3.1"
+    }
+    if (project.hasProperty("keystore")) {
+        signingConfigs {
+            debug {
+                storeFile file(project.property("keystore"))
+                storePassword "android"
+                keyAlias "amazon"
+                keyPassword "android"
+            }
+        }
+    }
+}
+tasks.withType(JavaCompile) { options.encoding = "UTF-8" }
