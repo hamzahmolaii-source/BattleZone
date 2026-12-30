@@ -52,7 +52,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
 'use strict';
 const $=id=>document.getElementById(id);
 const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0],clamp=(v,a,b)=>v<a?a:v>b?b:v;
-const R=90;                                   // radius of the playable jungle
+const R=285;                                   // radius of the playable jungle
 const RIVER_Z=-34,RIVER_W=4.5;
 
 /* ---------- renderer ---------- */
@@ -69,7 +69,7 @@ const glow=new THREE.PointLight(0x8090a0,.25,5);camera.add(glow);
 /* ---------- textures drawn in code ---------- */
 function tex(w,h,draw,rx=1,ry=1){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.anisotropy=2;return t}
 const speck=(g,w,h,n,cols,s0,s1)=>{for(let i=0;i<n;i++){g.fillStyle=pick(cols);g.beginPath();g.ellipse(rnd(0,w),rnd(0,h),rnd(s0,s1),rnd(s0,s1)*.5,rnd(0,3.2),0,7);g.fill()}};
-const groundT=tex(512,512,(g,w,h)=>{g.fillStyle='#2a2415';g.fillRect(0,0,w,h);speck(g,w,h,2600,['#3a2f18','#1d1a0e','#46391c','#2c3a18','#1b2a10','#55421f','#263416'],3,11)},48,48);
+const groundT=tex(512,512,(g,w,h)=>{g.fillStyle='#2a2415';g.fillRect(0,0,w,h);speck(g,w,h,2600,['#3a2f18','#1d1a0e','#46391c','#2c3a18','#1b2a10','#55421f','#263416'],3,11)},138,138);
 const barkT=tex(128,256,(g,w,h)=>{g.fillStyle='#3b2e22';g.fillRect(0,0,w,h);for(let i=0;i<260;i++){g.strokeStyle=pick(['#1f1811','#55432f','#2a2119','#46523a']);g.lineWidth=rnd(1,4);const x=rnd(0,w),y=rnd(0,h);g.beginPath();g.moveTo(x,y);g.lineTo(x+rnd(-4,4),y+rnd(10,60));g.stroke()}},2,3);
 const stoneT=tex(256,256,(g,w,h)=>{g.fillStyle='#4a4c44';g.fillRect(0,0,w,h);speck(g,w,h,700,['#3a3c35','#5a5c52','#35452b','#2b2d28'],2,9);g.strokeStyle='#22241f';g.lineWidth=4;for(let y=0;y<h;y+=64){g.strokeRect(-2,y,w+4,64);for(let x=(y/64%2)*42;x<w;x+=85){g.beginPath();g.moveTo(x,y);g.lineTo(x,y+64);g.stroke()}}},2,2);
 function leaf(g,x,y,a,l,wd,col){g.save();g.translate(x,y);g.rotate(a);g.fillStyle=col;g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(wd,-l*.5,0,-l);g.quadraticCurveTo(-wd,-l*.5,0,0);g.fill();g.strokeStyle='#0e1c08';g.lineWidth=1.5;g.beginPath();g.moveTo(0,0);g.lineTo(0,-l*.92);g.stroke();g.restore()}
@@ -91,7 +91,7 @@ for(const[m,t,k]of[[M.ground,groundT,.09],[M.bark,barkT,.07],[M.stone,stoneT,.08
 M.ground.shininess=22;M.ground.specular.setHex(0x26302c);M.broad.shininess=M.fern.shininess=25;M.broad.specular.setHex(0x223322);M.fern.specular.setHex(0x223322);
 
 /* ---------- places ---------- */
-const PLANE={x:0,z:22},TEMPLE={x:-48,z:-58},VILLAGE={x:52,z:12},BOAT={x:30,z:RIVER_Z-6};
+const PLANE={x:0,z:22},TEMPLE={x:-150,z:-195},VILLAGE={x:195,z:55},BOAT={x:120,z:RIVER_Z-6};
 const clear=(x,z,extra=0)=>[[PLANE,9],[TEMPLE,15],[VILLAGE,11],[BOAT,7]].every(([p,r])=>Math.hypot(x-p.x,z-p.z)>r+extra)&&Math.abs(z-RIVER_Z)>RIVER_W+1+extra;
 
 /* solid circles kept in a coarse grid */
@@ -103,8 +103,8 @@ function push(p,r){const ci=Math.floor(p.x/6),cj=Math.floor(p.z/6);for(let i=ci-
 /* ---------- jungle, built in chunks so far ones can be hidden ---------- */
 const CH=24,chunks=[];
 (function jungle(){
- mesh(new THREE.PlaneGeometry(240,240,96,96).rotateX(-Math.PI/2),M.ground);
- const water=mesh(new THREE.PlaneGeometry(220,RIVER_W*2,60,4).rotateX(-Math.PI/2),M.water,0,.04,RIVER_Z);water.name='water';
+ mesh(new THREE.PlaneGeometry(690,690,200,200).rotateX(-Math.PI/2),M.ground);
+ const water=mesh(new THREE.PlaneGeometry(690,RIVER_W*2,160,4).rotateX(-Math.PI/2),M.water,0,.04,RIVER_Z);water.name='water';
  const trunk=cyl(.26,.42,11,8,true).translate(0,5.5,0),root=new THREE.ConeGeometry(.24,1.3,6,1,true).scale(.55,1,1).rotateX(1.95).translate(0,.3,.72),
   crown=new THREE.PlaneGeometry(6,6),plant=new THREE.PlaneGeometry(1.8,1.8).translate(0,.86,0),vine=new THREE.PlaneGeometry(.8,4.5);
  const kinds={trunk:[trunk,M.bark],root:[root,M.bark],crown:[crown,M.canopy],fern:[plant,M.fern],broad:[plant,M.broad],vine:[vine,M.vine]};
@@ -120,7 +120,7 @@ const CH=24,chunks=[];
  for(const[k,l]of lists){const[i,j]=k.split(',').map(Number),g=new THREE.Group();g.userData={x:(i+.5)*CH,z:(j+.5)*CH};
   for(const kind in l){const[geo,mat]=kinds[kind],m=new THREE.InstancedMesh(geo,mat,l[kind].length);m.frustumCulled=false;
    l[kind].forEach((v,n)=>{o.position.set(v[0],v[1],v[2]);o.rotation.set(v[3],v[4],v[5]);o.scale.set(v[6],v[7],v[6]);o.updateMatrix();m.setMatrixAt(n,o.matrix)});g.add(m)}
-  scene.add(g);chunks.push(g)}
+  g.updateMatrixWorld(true);g.matrixAutoUpdate=false;scene.add(g);chunks.push(g)}
 })();
 
 /* ---------- landmarks ---------- */
@@ -243,12 +243,12 @@ let treeLoads=0;const TREE=[];
 ['tree1.glb','tree2.glb','tree3.glb'].forEach((file,i)=>load3(file,g=>{dress(g.scene);const m=g.scene,b=new THREE.Box3().setFromObject(m),sz=b.getSize(new THREE.Vector3()),s=[12,14,10.5][i]/sz.y;
  const trunk=[0,-.06,-.1][i];m.scale.setScalar(s);m.position.set(-(b.min.x+b.max.x)/2*s,i===0?-b.min.y*s:trunk,-(b.min.z+b.max.z)/2*s);const w=new THREE.Group();w.add(m);TREE[i]=w;
  if(i===0)m.traverse(o=>{if(!o.isMesh||!o.material.map)return;const t=o.material.map;if(/bark/i.test(o.name)){const c=t.clone();c.wrapS=c.wrapT=THREE.RepeatWrapping;c.repeat.set(1,3);c.needsUpdate=true;M.bark.map=c;M.bark.bumpMap=c;M.bark.needsUpdate=true}else{M.canopy.map=t;M.canopy.needsUpdate=true}});
- if(++treeLoads===3)trees.forEach((t,n)=>{const k=[0,0,1,0,2][n%5],c=TREE[k].clone();c.position.set(t.x,0,t.z);c.rotation.y=rnd(0,6.3);c.scale.setScalar(rnd(.85,1.2));c.visible=false;scene.add(c);heroes.push(c)})}));
+ if(++treeLoads===3)trees.forEach((t,n)=>{const k=[0,0,1,0,2][n%5],c=TREE[k].clone();c.position.set(t.x,0,t.z);c.rotation.y=rnd(0,6.3);c.scale.setScalar(rnd(.85,1.2));c.updateMatrixWorld(true);heroes.push(c)})}));
 /* one snake and one crocodile model, moved to whichever is nearest */
 function puppets(dt){const near=list=>{let best=null,bd=1e9;for(const a of list){const d=Math.hypot(a.o.g.position.x-P.x,a.o.g.position.z-P.z);if(d<bd){bd=d;best=a}}return[best,bd]};
  for(const[list,m,range,speed]of[[ani.snakes,MODELS.snake,30,.5],[ani.crocs,MODELS.croc,38,.7]]){if(!m)continue;const[a,d]=near(list);m.node.visible=!!a&&d<range;if(!m.node.visible)continue;
   m.node.position.copy(a.o.g.position);m.node.rotation.set(0,a.o.g.rotation.y,a.dead?Math.PI:0);if(a.dead)m.node.position.y=.3;else m.mx.update(dt*(d<5?speed*2.4:speed))}
- for(const h of heroes){const d=Math.hypot(h.position.x-P.x,h.position.z-P.z),ahead=looking(h.position.x,h.position.z,1.35)||d<9;h.visible=d<31&&ahead}
+ for(const h of heroes){const d=Math.hypot(h.position.x-P.x,h.position.z-P.z),ahead=looking(h.position.x,h.position.z,1.35)||d<9;const on=d<31&&ahead;if(on!==!!h.parent)on?scene.add(h):scene.remove(h)}
  if(MODELS.temple){const d=dist(TEMPLE);MODELS.temple.w.visible=d<60}}
 
 /* ---------- game state ---------- */
@@ -400,9 +400,11 @@ function setup(){
  item('knife',1.6,19.5,.8);item('med',-2,20,.4);
  item('radio',TEMPLE.x,TEMPLE.z+8.4,.6).temple=true;item('radio',VILLAGE.x,VILLAGE.z+1.5,.4);item('radio',BOAT.x,BOAT.z,.4);
  item('bow',VILLAGE.x-4,VILLAGE.z-3,.8);item('arrows',VILLAGE.x+4,VILLAGE.z-2,.6);item('arrows',-18,-8,.6);item('arrows',18,-20,.6);item('arrows',TEMPLE.x+6,TEMPLE.z+7,.6);
- for(const[x,z]of[[-14,4],[22,8],[-30,-24],[10,-52],[40,-12],[-44,30],[26,44]])item(Math.random()<.5?'med':'bat',x,z,.4);
- for(const[x,z]of[[-8,0],[35,20],[-40,-48],[14,-26],[-22,28],[46,-24]]){const o=snake();o.g.position.set(x,0,z);o.g.rotation.y=rnd(0,6);ani.snakes.push({o,ph:rnd(0,6),cd:0})}
- for(const x of[-30,0,24,52]){const o=croc();o.g.position.set(x,0,RIVER_Z+rnd(-2,2));ani.crocs.push({o,cd:0,ph:rnd(0,6),hp:4})}
+ const somewhere=()=>{for(;;){const a=rnd(0,6.3),d=Math.sqrt(Math.random())*(R-8),x=Math.cos(a)*d,z=Math.sin(a)*d;if(clear(x,z)&&Math.hypot(x-PLANE.x,z-PLANE.z)>18)return[x,z]}};
+ for(const[x,z]of[[-14,4],[22,8]])item('med',x,z,.4);
+ for(let i=0;i<80;i++){const k=['med','bat','bat','arrows'][i%4];item(k,...somewhere(),k==='arrows'?.6:.4)}
+ for(const[x,z]of[[-8,0],[35,20],...Array.from({length:48},somewhere)]){const o=snake();o.g.position.set(x,0,z);o.g.rotation.y=rnd(0,6);ani.snakes.push({o,ph:rnd(0,6),cd:0})}
+ for(const x of[-240,-195,-150,-105,-65,-30,0,24,52,95,140,190,240]){const o=croc();o.g.position.set(x,0,RIVER_Z+rnd(-2,2));ani.crocs.push({o,cd:0,ph:rnd(0,6),hp:4})}
  Object.assign(P,{x:0,z:17,yaw:Math.PI,pitch:0,hp:100,bat:100,light:true,meds:0,arrows:0,knife:false,bow:false,radio:0,cd:0});
  time=0;timers=[];Object.assign(W,{rain:0,t:35,wet:false,bolt:0,boltT:7});black=1;flick=0;shake=0;won=false;knifeM.visible=false;lady.visible=stalker.visible=face.visible=E.eyes.visible=false;if(jag.o)jag.o.g.visible=false;jag.on=false;for(const b of bats)b.visible=false;
  Object.assign(E,{lady:0,st:false,stCD:70,face:0,eventT:2.5,jagT:30,rescue:0,eyesT:0,jumped:false});
@@ -441,7 +443,7 @@ function update(dt){
  for(let i=timers.length-1;i>=0;i--){const t=timers[i];if(t&&(t.t-=dt)<=0){timers.splice(i,1);t.f()}}
  if(!running)return;
  let mx=move.x+(keys.KeyD?1:0)-(keys.KeyA?1:0),my=move.y+(keys.KeyS?1:0)-(keys.KeyW?1:0);const m=Math.min(1,Math.hypot(mx,my));
- if(m>.08){const water=Math.abs(P.z-RIVER_Z)<RIVER_W,sp=(m>.93?4.8:3)*(water?.55:1),l=Math.hypot(mx,my),c=Math.cos(P.yaw),s=Math.sin(P.yaw);mx/=l;my/=l;
+ if(m>.08){const water=Math.abs(P.z-RIVER_Z)<RIVER_W,sp=(m>.93?6.2:3.2)*(water?.55:1),l=Math.hypot(mx,my),c=Math.cos(P.yaw),s=Math.sin(P.yaw);mx/=l;my/=l;
   P.x+=(mx*c+my*s)*sp*m*dt;P.z+=(-mx*s+my*c)*sp*m*dt;push(P,.32);stepT+=sp*m*dt;if(stepT>1.7){stepT=0;water?hiss(900,.3,.25,0,'lowpass'):S.step()}}
  if(P.light){P.bat=Math.max(0,P.bat-dt*.22)}P.cd-=dt;
  for(const it of[...items]){const q=it.g.position;it.g.rotation.y+=dt;q.y=it.y+Math.sin(time*2+q.x)*.05;if(Math.hypot(q.x-P.x,q.z-P.z)<1.3&&!(it.kind==='med'&&P.meds>=4))take(it)}
@@ -467,7 +469,7 @@ function render(dt){
  if(swing>0){swing-=dt;knifeM.rotation.x=-.6-Math.sin((.28-swing)/.28*Math.PI)*1.4}else knifeM.rotation.x=-.6;knifeM.visible=P.knife&&running;
  for(const b of bats)if(b.visible){b.position.z+=b.userData.v*dt;b.children.forEach((w,i)=>w.rotation.y=Math.sin(performance.now()*.04)*(i?-.9:.9));if(b.position.z>0)b.visible=false}
  for(const d of window.dolls)d.rotation.z=Math.sin(time*1.4+d.userData.swing)*.12;
- for(const c of chunks)c.visible=Math.hypot(c.userData.x-P.x,c.userData.z-P.z)<46;
+ for(const c of chunks){const on=Math.hypot(c.userData.x-P.x,c.userData.z-P.z)<46;if(on!==!!c.parent)on?scene.add(c):scene.remove(c)}
  puppets(paused?0:dt);daylight();weather(dt);renderer.render(scene,camera);
  if(dead)face.visible=true;
 }
