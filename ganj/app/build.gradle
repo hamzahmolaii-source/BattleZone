@@ -1,0 +1,23 @@
+plugins { id "com.android.application" version "8.5.2" }
+android {
+    namespace "ir.hamzah.atash"
+    compileSdk 34
+    defaultConfig {
+        applicationId "ir.hamzah.atash"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    if (project.hasProperty("keystore")) {
+        signingConfigs {
+            debug {
+                storeFile file(project.property("keystore"))
+                storePassword "android"
+                keyAlias "ganj"
+                keyPassword "android"
+            }
+        }
+    }
+}
+tasks.withType(JavaCompile) { options.encoding = "UTF-8" }

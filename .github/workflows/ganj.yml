@@ -1,0 +1,33 @@
+name: Build Ganj
+on:
+  push:
+    branches: [ganj-game]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      # the same signing key every time, so an update installs over the old game
+      - uses: actions/cache@v4
+        with:
+          path: ~/signing-ganj
+          key: ganj-signing-1
+      - name: Build APK
+        working-directory: ganj
+        run: |
+          if [ ! -f ~/signing-ganj/k.keystore ]; then
+            mkdir -p ~/signing-ganj
+            keytool -genkeypair -keystore ~/signing-ganj/k.keystore -storepass android -keypass android -alias ganj -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Ganj
+          fi
+          gradle --no-daemon assembleDebug -Pkeystore=$HOME/signing-ganj/k.keystore
+          cp app/build/outputs/apk/debug/app-debug.apk ../KhateAtash.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create ganj-${{ github.run_number }} KhateAtash.apk --target ${{ github.sha }} --title "Khate Atash ${{ github.run_number }}" --latest=false
